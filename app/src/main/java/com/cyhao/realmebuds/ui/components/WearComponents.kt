@@ -26,6 +26,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -78,7 +81,11 @@ fun WearNavRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(50))
             .background(MaterialTheme.colorScheme.secondaryContainer)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -254,7 +261,23 @@ fun BatteryRing(
     val trackColor = scheme.onSecondaryContainer.copy(alpha = 0.30f)
     val progressColor = percent?.let { batteryColor(it) } ?: scheme.onSecondaryContainer.copy(alpha = 0.5f)
     val fraction = (percent ?: 0).coerceIn(0, 100) / 100f
-    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+    val accessibleLabel = when (label) {
+        "L" -> stringResource(R.string.battery_left)
+        "R" -> stringResource(R.string.battery_right)
+        "Case" -> stringResource(R.string.battery_case)
+        else -> label
+    }
+    val batteryDescription = if (percent == null) {
+        stringResource(R.string.battery_unknown_content_description, accessibleLabel)
+    } else {
+        stringResource(R.string.battery_percentage_content_description, accessibleLabel, percent)
+    }
+    Box(
+        modifier = modifier.size(size).clearAndSetSemantics {
+            contentDescription = batteryDescription
+        },
+        contentAlignment = Alignment.Center,
+    ) {
         Canvas(modifier = Modifier.size(size)) {
             val stroke = strokeWidth.toPx()
             val d = this.size.minDimension - stroke

@@ -161,5 +161,8 @@
     <string name="eq_bright">明亮</string>
     <string name="home_eq_mode">EQ模式</string>
     <string name="home_key_settings">按键设置</string>
+    <string name="home_more_noise_settings">更多降噪设置</string>
+    <string name="battery_percentage_content_description">%1$s电量 %2$d%%</string>
+    <string name="battery_unknown_content_description">%1$s电量未知</string>
 </resources>
 

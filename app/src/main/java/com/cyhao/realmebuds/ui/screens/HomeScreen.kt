@@ -1,7 +1,8 @@
 package com.cyhao.realmebuds.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -165,6 +167,16 @@ fun HomeScreen(vm: BudsViewModel, navController: NavHostController) {
                         enabled = canControl,
                         onSelect = { mode -> vm.setAncMode(mode) },
                     )
+                }
+                if (caps.ancLevel) {
+                    item {
+                        WearNavRow(
+                            iconRes = R.drawable.ic_noise,
+                            label = stringResource(R.string.home_more_noise_settings),
+                            enabled = canControl,
+                            onClick = { navController.navigate(BudsRoutes.NOISE) },
+                        )
+                    }
                 }
                 item {
                     WearNavRow(
@@ -346,7 +358,7 @@ private fun AncSegmentedSelector(
                 .clip(RoundedCornerShape(50))
                 .background(MaterialTheme.colorScheme.primary),
         )
-        Row(modifier = Modifier.matchParentSize()) {
+        Row(modifier = Modifier.matchParentSize().selectableGroup()) {
             options.forEachIndexed { index, mode ->
                 val selected = index == selectedIndex
                 val textColor by animateColorAsState(
@@ -363,7 +375,11 @@ private fun AncSegmentedSelector(
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(50))
-                        .clickable(enabled = enabled) {
+                        .selectable(
+                            selected = selected,
+                            enabled = enabled,
+                            role = Role.RadioButton,
+                        ) {
                             if (!selected) {
                                 if (Haptics.isSystemHapticsPlatform) {
                                     systemHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

@@ -208,6 +208,8 @@ class BleBudsRepository(
                 model = "",
                 firmware = "",
                 battery = BatteryInfo(),
+                // 每次连接都重新确认能力，避免把上一台耳机支持的入口带给新设备。
+                capabilities = DeviceCapabilities(),
             )
         }
         _messages.tryEmit(R.string.msg_connecting)

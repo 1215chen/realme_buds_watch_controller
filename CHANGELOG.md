@@ -1,5 +1,24 @@
 # 更新记录
 
+## v1.1.2（2026-12-04）
+- 修复 GATT 通知订阅冲突：CCCD 订阅改为串行队列（上一次 `onDescriptorWrite` 回调后才写下一个），全部失败时不再上报「GATT 已就绪」，直接连接失败并断开
+- 修复控制命令写入类型错误：按特征属性选择 `WRITE_TYPE_DEFAULT`（仅支持 `PROPERTY_WRITE` 的设备）或 `WRITE_TYPE_NO_RESPONSE`，写入改为分片队列，等回调后再发下一片
+- 兼容 Notify / Indicate 两种订阅方式（分别写 `ENABLE_NOTIFICATION_VALUE` / `ENABLE_INDICATION_VALUE`）
+- 补齐 Android 12 及以下（含 ColorOS Watch）GATT 旧 API 分支：描述符/特征写入、`onCharacteristicRead/Changed` 旧回调，避免旧系统上 `NoSuchMethodError`
+- 新增「更多降噪设置」入口：支持降噪等级的耳机在 ANC 切换与 EQ 模式之间显示，可进入降噪模式与强度设置
+- 入口按耳机实际上报的能力显示，不写死型号；每次连接重置能力项，切换耳机不会误显示
+- 无障碍语义：ANC 切换暴露为单选组与选中状态，导航行补按钮角色，电量圆环补完整描述，底部提示支持播报
+- 版本号 1.1.1 → 1.1.2（versionCode 12）
+
+## v1.1.1（2026-11-27）
+- 适配 OPPO Watch（ColorOS Watch）：minSdk 33 → 26，修复旧系统安装「解析软件包出现问题」
+- 权限按系统版本切换：Android 12+ 蓝牙权限；Android 11 及以下定位权限
+- 表冠适配：兼容 RotaryScrollEvent / ACTION_SCROLL / DPAD 按键三种上报方式（Wear OS 4+ 保留原生旋转逻辑）
+- 震动适配：ColorOS/旧系统用 Vibrator 兜底；Wear OS 4+ 继续用系统 HapticFeedback，不改变原手感
+- `android.hardware.type.watch` 改为非强制，避免非 Wear OS 手表安装失败
+- **安装后默认不开启演示模式**：首次启动为真实设备模式，可在设置中手动开启演示
+- 版本号保持 1.1.1（versionCode 11）
+
 ## v1.1.0（2026-11-14）
 - 按新设计稿重做主界面：设备卡（L/R/Case 三个等大电量圆环 + 间距）、连接状态、降噪快捷分段切换、EQ/游戏模式/按键设置/设备信息、「更多」分组
 - 全新设置/关于页：应用图标、版本、手表型号、耳机型号、演示模式、声明

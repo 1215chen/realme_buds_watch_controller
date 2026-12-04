@@ -9,8 +9,8 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothProfile
-import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.util.Log
 import java.util.UUID
@@ -23,6 +23,11 @@ import java.util.UUID
  * 1. 先找 OPO 服务（[BleConstants.OPO_SERVICE]）中的写/通知特征；
  * 2. 找不到时退化为「非标准服务里同时具备可写 + 可通知特征」的通用通道
  *    （realme Link 的私有 UUID 可能随型号配置下发，静态分析未拿到字面量）。
+ *
+ * GATT 操作规范：
+ * - Android 的 GATT 操作必须串行：一次只允许一个未完成操作；
+ * - 因此 CCCD 订阅逐个写、数据写入按队列发（WRITE_TYPE_DEFAULT 等 onCharacteristicWrite 回调）；
+ * - 只有「至少一个控制通知订阅成功」才会上报 GATT 就绪，避免控制指令发不出去却显示已连接。
  *
  * 所有回调都 post 到仓库的 Handler 线程。
  */
@@ -46,11 +51,21 @@ internal class GattTransport(
 
     private var gatt: BluetoothGatt? = null
     private var writeCharacteristic: BluetoothGattCharacteristic? = null
+    private var writeType: Int = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
     private val notifyCharacteristics = mutableListOf<BluetoothGattCharacteristic>()
     private var batteryCharacteristic: BluetoothGattCharacteristic? = null
     private var modelCharacteristic: BluetoothGattCharacteristic? = null
     private var firmwareCharacteristic: BluetoothGattCharacteristic? = null
+
     private val readQueue = ArrayDeque<BluetoothGattCharacteristic>()
+    private val subscriptionQueue = ArrayDeque<BluetoothGattCharacteristic>()
+    private val writeQueue = ArrayDeque<ByteArray>()
+
+    private var subscribedCount = 0
+    private var subscriptionFailures = 0
+    private var cccdInFlight = false
+    private var writeInFlight = false
+    private var notifyExpected = false
 
     private var mtu: Int = 23
     private var ready = false
@@ -68,7 +83,16 @@ internal class GattTransport(
 
     private val setupRunnable = Runnable { beginSetup() }
 
-    private val readyRunnable = Runnable { finishSetup() }
+    private val readyRunnable = Runnable {
+        if (closed || setupFinished) return@Runnable
+        if (notifyExpected && subscribedCount == 0) {
+            Log.w(TAG, "GATT setup finished without any notification subscription")
+            callbacks.onGattFailed()
+            close()
+            return@Runnable
+        }
+        finishSetup()
+    }
 
     @SuppressLint("MissingPermission")
     fun start() {
@@ -93,30 +117,23 @@ internal class GattTransport(
         }
     }
 
+    /**
+     * 发送控制指令：按 MTU 分片，串行写入。
+     * - 特征仅支持 PROPERTY_WRITE 时使用 WRITE_TYPE_DEFAULT（等 onCharacteristicWrite 再发下一片）；
+     * - 支持 PROPERTY_WRITE_NO_RESPONSE 时使用 WRITE_TYPE_NO_RESPONSE，逐片连续发送。
+     */
     fun write(bytes: ByteArray) {
         if (closed || !ready) return
-        val characteristic = writeCharacteristic ?: return
-        val activeGatt = gatt ?: return
+        if (writeCharacteristic == null) return
         if (bytes.isEmpty()) return
         val chunkSize = (mtu - 3).coerceAtLeast(20)
         var offset = 0
         while (offset < bytes.size) {
             val length = minOf(chunkSize, bytes.size - offset)
-            val chunk = bytes.copyOfRange(offset, offset + length)
-            try {
-                val status = activeGatt.writeCharacteristic(
-                    characteristic,
-                    chunk,
-                    BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE,
-                )
-                if (status != BluetoothStatusCodes.SUCCESS) {
-                    Log.w(TAG, "writeCharacteristic status=$status")
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "writeCharacteristic failed", e)
-            }
+            writeQueue.addLast(bytes.copyOfRange(offset, offset + length))
             offset += length
         }
+        pumpWrite()
     }
 
     fun close() {
@@ -127,11 +144,15 @@ internal class GattTransport(
         handler.removeCallbacks(setupRunnable)
         handler.removeCallbacks(readyRunnable)
         readQueue.clear()
+        subscriptionQueue.clear()
+        writeQueue.clear()
         notifyCharacteristics.clear()
         writeCharacteristic = null
         batteryCharacteristic = null
         modelCharacteristic = null
         firmwareCharacteristic = null
+        cccdInFlight = false
+        writeInFlight = false
         val activeGatt = gatt
         gatt = null
         try {
@@ -193,8 +214,27 @@ internal class GattTransport(
             }
         }
 
+        // Android 13 起回调带 value 参数；旧系统走重载方法（两者共用 handleCharacteristicRead）
         override fun onCharacteristicRead(
             gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+            status: Int,
+        ) {
+            handleCharacteristicRead(characteristic, value, status)
+        }
+
+        @Deprecated("Deprecated in API 33")
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            @Suppress("DEPRECATION")
+            handleCharacteristicRead(characteristic, characteristic.value, status)
+        }
+
+        private fun handleCharacteristicRead(
             characteristic: BluetoothGattCharacteristic,
             value: ByteArray,
             status: Int,
@@ -220,6 +260,7 @@ internal class GattTransport(
                     }
                 }
                 readNext()
+                maybeFinishSetup()
             }
         }
 
@@ -228,9 +269,38 @@ internal class GattTransport(
             characteristic: BluetoothGattCharacteristic,
             value: ByteArray,
         ) {
+            handleCharacteristicChanged(value)
+        }
+
+        @Deprecated("Deprecated in API 33")
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+        ) {
+            @Suppress("DEPRECATION")
+            handleCharacteristicChanged(characteristic.value)
+        }
+
+        private fun handleCharacteristicChanged(value: ByteArray) {
             handler.post {
                 if (closed) return@post
                 if (value.isNotEmpty()) callbacks.onGattData(value)
+            }
+        }
+
+        override fun onCharacteristicWrite(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            handler.post {
+                if (closed) return@post
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    Log.w(TAG, "onCharacteristicWrite status=$status")
+                    writeQueue.clear()
+                }
+                writeInFlight = false
+                pumpWrite()
             }
         }
 
@@ -240,9 +310,15 @@ internal class GattTransport(
             status: Int,
         ) {
             handler.post {
-                if (!closed && status != BluetoothGatt.GATT_SUCCESS) {
+                if (closed) return@post
+                cccdInFlight = false
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    subscribedCount++
+                } else {
+                    subscriptionFailures++
                     Log.w(TAG, "CCCD write status=$status ${descriptor.uuid}")
                 }
+                writeNextCccd()
             }
         }
     }
@@ -285,9 +361,9 @@ internal class GattTransport(
         }
 
         this.writeCharacteristic = writeCharacteristic
+        this.writeType = resolveWriteType(writeCharacteristic)
         notifyCharacteristics.clear()
         notifyCharacteristics.addAll(notifiable)
-        opoChannelAvailable = writeCharacteristic != null && notifiable.isNotEmpty()
 
         val standard = services
         batteryCharacteristic = standard.firstOrNull { it.uuid == BleConstants.SERVICE_BATTERY }
@@ -304,35 +380,80 @@ internal class GattTransport(
         handler.postDelayed(setupRunnable, BleConstants.GATT_SETUP_DELAY_MS)
     }
 
+    /**
+     * 串行订阅：逐个写 CCCD，等 onDescriptorWrite 回调后再写下一个。
+     * 避免连续调用异步 writeDescriptor 导致后续请求被忽略。
+     */
     private fun beginSetup() {
         if (closed) return
         val activeGatt = gatt ?: return
+        subscribedCount = 0
+        subscriptionFailures = 0
+        subscriptionQueue.clear()
+        notifyExpected = notifyCharacteristics.isNotEmpty()
+
         notifyCharacteristics.forEach { characteristic ->
             try {
                 activeGatt.setCharacteristicNotification(characteristic, true)
-                val descriptor = characteristic.getDescriptor(BleConstants.DESCRIPTOR_CCCD)
-                if (descriptor != null) {
-                    val status = activeGatt.writeDescriptor(
-                        descriptor,
-                        BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE,
-                    )
-                    if (status != BluetoothStatusCodes.SUCCESS) {
-                        Log.w(TAG, "writeDescriptor status=$status")
-                    }
-                }
             } catch (e: Exception) {
-                Log.w(TAG, "enable notification failed", e)
+                Log.w(TAG, "setCharacteristicNotification failed", e)
+                return@forEach
             }
+            subscriptionQueue.addLast(characteristic)
         }
 
         readQueue.clear()
         batteryCharacteristic?.let(readQueue::addLast)
         modelCharacteristic?.let(readQueue::addLast)
         firmwareCharacteristic?.let(readQueue::addLast)
-        readNext()
 
         handler.removeCallbacks(readyRunnable)
         handler.postDelayed(readyRunnable, BleConstants.GATT_READY_FALLBACK_MS)
+
+        writeNextCccd()
+    }
+
+    private fun writeNextCccd() {
+        if (closed) return
+        val activeGatt = gatt ?: return
+        while (true) {
+            val characteristic = subscriptionQueue.removeFirstOrNull() ?: break
+            val descriptor = characteristic.getDescriptor(BleConstants.DESCRIPTOR_CCCD)
+            if (descriptor == null) {
+                // 没有 CCCD 的通知特征：部分设备仍可收到通知，这里按成功处理继续
+                subscribedCount++
+                continue
+            }
+            val enableValue =
+                if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) {
+                    BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                } else {
+                    BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+                }
+            val started = writeDescriptorCompat(activeGatt, descriptor, enableValue)
+            if (started) {
+                cccdInFlight = true
+                return
+            }
+            subscriptionFailures++
+            Log.w(TAG, "writeDescriptor rejected")
+        }
+        cccdInFlight = false
+        onSubscriptionsDone(activeGatt)
+    }
+
+    private fun onSubscriptionsDone(activeGatt: BluetoothGatt) {
+        if (closed) return
+        if (notifyExpected && subscribedCount == 0) {
+            Log.w(TAG, "no notification subscribed (failures=$subscriptionFailures)")
+            callbacks.onGattFailed()
+            close()
+            return
+        }
+        readNext()
+        if (readQueue.isEmpty()) {
+            maybeFinishSetup()
+        }
     }
 
     private fun readNext() {
@@ -346,12 +467,95 @@ internal class GattTransport(
         }
     }
 
+    private fun maybeFinishSetup() {
+        if (closed || setupFinished) return
+        if (cccdInFlight || writeInFlight) return
+        if (subscriptionQueue.isNotEmpty()) return
+        if (readQueue.isNotEmpty()) return
+        finishSetup()
+    }
+
+    private fun pumpWrite() {
+        if (closed || writeInFlight) return
+        val activeGatt = gatt ?: return
+        val characteristic = writeCharacteristic ?: return
+        while (true) {
+            val chunk = writeQueue.removeFirstOrNull() ?: return
+            val success = writeCharacteristicCompat(activeGatt, characteristic, chunk, writeType)
+            if (!success) {
+                Log.w(TAG, "writeCharacteristic rejected, drop remaining chunks")
+                writeQueue.clear()
+                return
+            }
+            if (writeType == BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) {
+                // 需要等待 onCharacteristicWrite 才能发下一片
+                writeInFlight = true
+                return
+            }
+        }
+    }
+
     private fun finishSetup() {
         if (closed || setupFinished) return
         setupFinished = true
         handler.removeCallbacks(connectTimeoutRunnable)
+        handler.removeCallbacks(readyRunnable)
         ready = true
+        opoChannelAvailable = writeCharacteristic != null &&
+            (!notifyExpected || subscribedCount > 0)
         callbacks.onGattReady(opoChannelAvailable)
+    }
+
+    private fun resolveWriteType(characteristic: BluetoothGattCharacteristic?): Int {
+        val properties = characteristic?.properties ?: 0
+        return when {
+            properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0 ->
+                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+
+            properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0 ->
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+
+            else -> BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        }
+    }
+
+    private fun writeDescriptorCompat(
+        gatt: BluetoothGatt,
+        descriptor: BluetoothGattDescriptor,
+        value: ByteArray,
+    ): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            gatt.writeDescriptor(descriptor, value) == BluetoothGatt.GATT_SUCCESS
+        } else {
+            @Suppress("DEPRECATION")
+            descriptor.value = value
+            @Suppress("DEPRECATION")
+            gatt.writeDescriptor(descriptor)
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "writeDescriptor failed", e)
+        false
+    }
+
+    private fun writeCharacteristicCompat(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray,
+        type: Int,
+    ): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            gatt.writeCharacteristic(characteristic, value, type) == BluetoothGatt.GATT_SUCCESS
+        } else {
+            @Suppress("DEPRECATION")
+            characteristic.writeType = type
+            @Suppress("DEPRECATION")
+            characteristic.value = value
+            @Suppress("DEPRECATION")
+            gatt.writeCharacteristic(characteristic)
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "writeCharacteristic failed", e)
+        false
     }
 
     private val BluetoothGattCharacteristic.isWritable: Boolean
@@ -361,7 +565,10 @@ internal class GattTransport(
             )) != 0
 
     private val BluetoothGattCharacteristic.isNotifiable: Boolean
-        get() = (properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0
+        get() = (properties and (
+            BluetoothGattCharacteristic.PROPERTY_NOTIFY or
+                BluetoothGattCharacteristic.PROPERTY_INDICATE
+            )) != 0
 
     private companion object {
         const val TAG = "GattTransport"

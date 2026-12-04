@@ -1,4 +1,4 @@
-﻿plugins {
+plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -13,8 +13,8 @@ android {
         applicationId = "com.cyhao.realmebuds"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.1.1"
+        versionCode = 12
+        versionName = "1.1.2"
 
         // minSdk 26：兼容 ColorOS Watch（OPPO Watch 1/2/3/4 等，Android 8.0+）与 Wear OS 3/4/5
         vectorDrawables.useSupportLibrary = false

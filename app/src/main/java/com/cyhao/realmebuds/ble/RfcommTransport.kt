@@ -115,7 +115,11 @@ internal class RfcommTransport(
             Log.w(TAG, "cancelDiscovery failed", e)
         }
 
-        val uuids: List<UUID> = listOf(BleConstants.OPO_SERVICE, BleConstants.SPP_SERVICE)
+        val uuids: List<UUID> = listOf(
+            BleConstants.OPO_SERVICE,
+            BleConstants.OPPO_INTERACTION_SERVICE,
+            BleConstants.SPP_SERVICE,
+        )
         for (uuid in uuids) {
             for (secure in booleanArrayOf(true, false)) {
                 var candidate: BluetoothSocket? = null
@@ -137,6 +141,26 @@ internal class RfcommTransport(
                     }
                 }
             }
+        }
+        // 部分 OPPO/Enco 固件只暴露 RFCOMM channel 15；反射创建作为最后兜底。
+        try {
+            val method = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+            val candidate = method.invoke(device, 15) as? BluetoothSocket
+            if (candidate != null) {
+                try {
+                    candidate.connect()
+                    Log.i(TAG, "RFCOMM connected channel=15")
+                    return candidate
+                } catch (e: Exception) {
+                    Log.w(TAG, "RFCOMM channel 15 connect failed: ${e.message}")
+                    try {
+                        candidate.close()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "RFCOMM channel 15 unavailable: ${e.message}")
         }
         return null
     }

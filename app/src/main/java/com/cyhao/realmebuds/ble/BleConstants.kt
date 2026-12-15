@@ -48,6 +48,10 @@ internal object BleConstants {
     /** OPO 通知特征（BLE 机型）。 */
     val OPO_NOTIFY_CHARACTERISTIC: UUID = UUID.fromString("0200079a-d102-11e1-9b23-00025b00a5a5")
 
+    /** OPPO/Enco 的交互服务 UUID（部分 Enco 型号走这个 RFCOMM 服务）。 */
+    val OPPO_INTERACTION_SERVICE: UUID =
+        UUID.fromString("00001107-d102-11e1-9b23-00025b00a5a5")
+
     /** 经典串口服务 SPP（兜底 RFCOMM UUID）。 */
     val SPP_SERVICE: UUID = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb")
 

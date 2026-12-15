@@ -72,6 +72,7 @@ internal class GattTransport(
     private var closed = false
     private var setupFinished = false
     private var opoChannelAvailable = false
+    private var usingOpoService = false
 
     private val connectTimeoutRunnable = Runnable {
         if (!ready && !closed) {
@@ -343,6 +344,7 @@ internal class GattTransport(
                 }
             }
 
+        val opoServiceMatched = writeCharacteristic != null && notifiable.isNotEmpty()
         if (writeCharacteristic == null || notifiable.isEmpty()) {
             // 兜底：非标准服务中同时具备「可写」与「可通知」特征的通用私有通道。
             val genericService = services.firstOrNull { service ->
@@ -361,6 +363,7 @@ internal class GattTransport(
         }
 
         this.writeCharacteristic = writeCharacteristic
+        this.usingOpoService = opoServiceMatched
         this.writeType = resolveWriteType(writeCharacteristic)
         notifyCharacteristics.clear()
         notifyCharacteristics.addAll(notifiable)
@@ -501,7 +504,9 @@ internal class GattTransport(
         handler.removeCallbacks(connectTimeoutRunnable)
         handler.removeCallbacks(readyRunnable)
         ready = true
-        opoChannelAvailable = writeCharacteristic != null &&
+        // 通用私有服务只能作为基础信息兜底；没命中 OPO 服务时不宣称控制通道可用，
+        // 让上层改走 RFCOMM（Enco 等型号）。
+        opoChannelAvailable = usingOpoService && writeCharacteristic != null &&
             (!notifyExpected || subscribedCount > 0)
         callbacks.onGattReady(opoChannelAvailable)
     }

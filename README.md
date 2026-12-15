@@ -4,7 +4,7 @@
 >
 > **本项目是非官方开源项目，与 realme、OPPO、OnePlus 及其关联公司没有任何关系**；「realme」「OPPO」等商标归其各自所有者。协议信息来自对客户端行为的互操作研究，仅供个人学习与设备互操作使用。
 
-![平台](https://img.shields.io/badge/Wear%20OS-4%2B-3DDC84) ![Kotlin](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF) ![Compose](https://img.shields.io/badge/Compose%20for%20Wear%20OS-Material%203-4285F4) ![minSdk](https://img.shields.io/badge/minSdk-26-blue) ![Version](https://img.shields.io/badge/version-1.1.2-4285F4) ![License](https://img.shields.io/badge/License-MIT-green)
+![平台](https://img.shields.io/badge/Wear%20OS-4%2B-3DDC84) ![Kotlin](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF) ![Compose](https://img.shields.io/badge/Compose%20for%20Wear%20OS-Material%203-4285F4) ![minSdk](https://img.shields.io/badge/minSdk-26-blue) ![Version](https://img.shields.io/badge/version-1.1.3-4285F4) ![License](https://img.shields.io/badge/License-MIT-green)
 
 | 主页（已连接） | 设备卡 · 电量环 | 降噪切换 |
 |---|---|---|
@@ -50,12 +50,12 @@
 
 ## 安装
 
-1. 从 [Releases](../../releases) 下载签名 APK（当前版本 `buds-wear-controller-1.1.2.apk`）；
+1. 从 [Releases](../../releases) 下载签名 APK（当前版本 `buds-wear-controller-1.1.3.apk`）；
 2. 手表打开开发者选项与无线调试（Wear OS：设置 → 系统 → 开发者选项 → 无线调试）；
 3. 安装：
 
 ```bash
-adb install -r buds-wear-controller-1.1.2.apk
+adb install -r buds-wear-controller-1.1.3.apk
 adb shell am start -n com.cyhao.realmebuds/com.cyhao.realmebuds.MainActivity
 ```
 
@@ -118,3 +118,5 @@ gradlew / gradlew.bat     # Gradle Wrapper
 ## License
 
 [MIT](LICENSE)（仅覆盖本项目自有代码与文档；realme/OPPO 商标及耳机固件/协议归其所有者，本项目与官方无关。）
+
+第三方依赖的许可证与归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

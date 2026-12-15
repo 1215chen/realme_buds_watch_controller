@@ -7,17 +7,14 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlin.math.abs
 
 /**
- * 表冠输入总线。
+ * 表冠按键输入总线。
  *
- * 不同系统对旋转表冠的上报方式不同：
- * - Wear OS：RotaryScrollEvent（ScalingLazyColumn 已内置支持）
- * - ColorOS Watch / 部分方形表：ACTION_SCROLL 的通用 MotionEvent
- * - 另一些机型：DPAD_UP/DOWN、PAGE_UP/DOWN 按键事件
- *
- * 这里统一转成「列表滚动步数」事件，由各页面的 [CrownScrollEffect] 消费。
+ * - Wear OS 与 ColorOS 的旋转表冠最终都由 Wear Compose 原生 rotary 处理；
+ *   ColorOS 的 SOURCE_MOUSE 滚动由 cnwearoverlay 插件转换成标准 rotary 事件。
+ * - 部分旧系统仍把表冠上报为 DPAD/PAGE 按键，由这里转成列表滚动步数，
+ *   再由各页面的 [CrownScrollEffect] 消费。
  */
 object CrownInput {
     private val _events = MutableSharedFlow<Int>(
@@ -29,12 +26,6 @@ object CrownInput {
 
     fun emit(steps: Int) {
         if (steps != 0) _events.tryEmit(steps.coerceIn(-1, 1))
-    }
-
-    /** 由 MotionEvent 的滚动轴值换算滚动步数。 */
-    fun fromScrollAxis(value: Float) {
-        if (abs(value) < 0.01f) return
-        emit(if (value > 0f) 1 else -1)
     }
 }
 

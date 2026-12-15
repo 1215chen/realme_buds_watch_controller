@@ -134,7 +134,10 @@ internal sealed interface ProtocolEvent {
 /**
  * realme 协议层：命令构造 + 通知/响应解析。纯函数，不持有 Android 对象。
  */
-internal class RealmeProtocol(private val token: ByteArray = byteArrayOf()) {
+internal class RealmeProtocol(
+    private val token: ByteArray = byteArrayOf(),
+    internal val profile: DeviceProfile = DeviceProfile.REALME,
+) {
 
     // ---------------------------------------------------------------- 查询命令
     fun batteryRequest(): ProtocolCommand = queryCommand(RealmeFeature.Battery)
@@ -193,11 +196,7 @@ internal class RealmeProtocol(private val token: ByteArray = byteArrayOf()) {
      * 降噪等级 0x04(轻) 0x08(深) 0x10(中) 0x20(智能)。
      */
     fun ancSet(mode: AncMode, level: AncLevel): ProtocolCommand {
-        val value = when (mode) {
-            AncMode.Off -> OpoAncValue.OFF
-            AncMode.Transparency -> OpoAncValue.TRANSPARENCY
-            AncMode.NoiseCancellation -> ancLevelCode(level)
-        }
+        val value = profile.ancSetValue(mode, level)
         return setCommand(
             RealmeFeature.AncMode,
             byteArrayOf(0x01, 0x01, value.toByte()),
@@ -414,19 +413,9 @@ internal class RealmeProtocol(private val token: ByteArray = byteArrayOf()) {
 
             else -> payload[payload.size - 1].toInt() and 0xFF
         }
-        return when (value) {
-            OpoAncValue.OFF -> listOf(ProtocolEvent.Anc(AncMode.Off, null))
-            OpoAncValue.TRANSPARENCY -> listOf(ProtocolEvent.Anc(AncMode.Transparency, null))
-            OpoAncValue.LEVEL_LOW -> ancEvent(AncLevel.Light)
-            OpoAncValue.LEVEL_HIGH -> ancEvent(AncLevel.Deep)
-            OpoAncValue.LEVEL_NORMAL -> ancEvent(AncLevel.Medium)
-            OpoAncValue.LEVEL_DYNAMIC -> ancEvent(AncLevel.Smart)
-            else -> emptyList()
-        }
+        val event = profile.ancEvent(value) ?: return emptyList()
+        return listOf(ProtocolEvent.Anc(event.first, event.second))
     }
-
-    private fun ancEvent(level: AncLevel): List<ProtocolEvent> =
-        listOf(ProtocolEvent.Anc(AncMode.NoiseCancellation, level))
 
     // ---------------------------------------------------------------- EQ 解析
     private fun parseEq(payload: ByteArray): Int? {
@@ -507,13 +496,6 @@ internal class RealmeProtocol(private val token: ByteArray = byteArrayOf()) {
     }
 
     // ---------------------------------------------------------------- 映射工具
-    private fun ancLevelCode(level: AncLevel): Int = when (level) {
-        AncLevel.Smart -> OpoAncValue.LEVEL_DYNAMIC
-        AncLevel.Deep -> OpoAncValue.LEVEL_HIGH
-        AncLevel.Medium -> OpoAncValue.LEVEL_NORMAL
-        AncLevel.Light -> OpoAncValue.LEVEL_LOW
-    }
-
     private fun touchTypeCode(type: GestureType): Int = when (type) {
         GestureType.DoubleTap -> OpoTouchType.DOUBLE_TAP
         GestureType.TripleTap -> OpoTouchType.TRIPLE_TAP

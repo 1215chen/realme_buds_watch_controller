@@ -3,7 +3,6 @@ package com.cyhao.realmebuds
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
-import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -56,21 +55,4 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    /**
-     * 表冠滚动适配：部分系统把旋转表冠上报为 ACTION_SCROLL 通用事件。
-     */
-    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return super.dispatchGenericMotionEvent(event)
-        }
-        if (event.action == MotionEvent.ACTION_SCROLL) {
-            val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-            val scroll = if (vScroll != 0f) vScroll else event.getAxisValue(MotionEvent.AXIS_SCROLL)
-            if (scroll != 0f) {
-                CrownInput.fromScrollAxis(scroll)
-                return true
-            }
-        }
-        return super.dispatchGenericMotionEvent(event)
-    }
 }

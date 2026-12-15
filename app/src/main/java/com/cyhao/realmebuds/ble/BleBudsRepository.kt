@@ -81,7 +81,7 @@ class BleBudsRepository(
 
     // --------------------------------------------------------------- 协议/帧层
     private val frameEncoder = FrameEncoder()
-    private val protocol = RealmeProtocol(BleConstants.BLE_HANDSHAKE_TOKEN)
+    private var protocol = RealmeProtocol(BleConstants.BLE_HANDSHAKE_TOKEN, DeviceProfile.REALME)
     private val assembler = FrameAssembler()
     private var dialect: FrameDialect = FrameDialect.OPO
     private var receivedFrameCount: Int = 0
@@ -192,6 +192,10 @@ class BleBudsRepository(
         targetAddress = device.address
         targetName = device.name
         targetIsRealme = device.realme
+        protocol = RealmeProtocol(
+            BleConstants.BLE_HANDSHAKE_TOKEN,
+            DeviceProfile.fromDeviceName(device.name),
+        )
         modelFromGatt = ""
         firmwareFromGatt = ""
         dialect = FrameDialect.OPO
@@ -642,9 +646,20 @@ class BleBudsRepository(
         handler.removeCallbacks(connectTimeoutRunnable)
         if (BleConstants.BLE_HANDSHAKE_ENABLED && controlChannel == ControlChannel.BLE_GATT) {
             performBleHandshake()
+        } else if (controlChannel == ControlChannel.RFCOMM && protocol.profile == DeviceProfile.ENCO_AIR4) {
+            performRfcommEncoHandshake()
         } else {
             enqueueInitCommands()
         }
+    }
+
+    /** Enco/部分 OPPO 的 SPP 在首条查询前要先发 0x0100 握手；realme RFCOMM 不需要。 */
+    private fun performRfcommEncoHandshake() {
+        val hello = protocol.hello()
+        writeFrame(frameEncoder.encode(dialect, hello.command, hello.payload))
+        handler.postDelayed({
+            if (!closed && controlChannel == ControlChannel.RFCOMM) enqueueInitCommands()
+        }, 150L)
     }
 
     /** BLE GATT 形态的 OPO v1 需要 HELLO → REGISTER 会话建立（realme RFCOMM 不需要）。 */

@@ -1,5 +1,13 @@
 # 更新记录
 
+## v1.1.3（2026-12-15）
+- ColorOS Watch 表冠修复：接入 cnwearoverlay 插件，把 OPPO 表冠鼠标滚动映射为 Wear Compose 原生 rotary 输入，移除旧的自定义逐项滚动逻辑
+- 补齐 OPPO 缺失的 Wear 触觉常量兼容
+- Enco Air4 最小协议适配：RFCOMM 增加 `00001107` 与 channel 15、`0x0100` 握手，按机型 profile 映射 ANC 位
+- GATT 通用私有服务不再当作可用控制通道，避免“假连接”后所有操作失败
+- 版本号 1.1.2 → 1.1.3（versionCode 13）
+- 注：Enco Air4 与 ColorOS 表冠仍需真机反馈验证；联网更新/隐私政策/开屏同意页尚未包含在本版本
+
 ## v1.1.2（2026-12-04）
 - 修复 GATT 通知订阅冲突：CCCD 订阅改为串行队列（上一次 `onDescriptorWrite` 回调后才写下一个），全部失败时不再上报「GATT 已就绪」，直接连接失败并断开
 - 修复控制命令写入类型错误：按特征属性选择 `WRITE_TYPE_DEFAULT`（仅支持 `PROPERTY_WRITE` 的设备）或 `WRITE_TYPE_NO_RESPONSE`，写入改为分片队列，等回调后再发下一片

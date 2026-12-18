@@ -36,3 +36,7 @@ adb install -r buds-wear-controller-1.2.0.apk
 ```
 
 首次启动需阅读并同意隐私政策与免责声明；随后可在「设置 → 检查更新」中查看 GitHub Releases 最新正式版本。
+
+## 反馈
+
+中国大陆用户可以点击[这里](https://qun.qq.com/universal-share/share?ac=1&authKey=OmChoF4m6RR%2FimaMraPGwlJEQgIDd6WEaU6wQ%2BOGIpImOiqdJADOhjMxqdAhtRg8&busi_data=eyJncm91cENvZGUiOiI1ODU1MjYyMDciLCJ0b2tlbiI6IjFnYXc0VXIrRSszQlg3VDZtZXhkNmtXaUNvZ2VSOTFhUVZnVURSQmV2bGc1YVlWNEFiNG1iUGExNENiSkRJbVgiLCJ1aW4iOiIxNzU4MTA3NTg3In0%3D&data=t37uWSTgBLCtEhuS5dbEk70WKB21iEWCr988feC7w_0P7EGK38EEiBgBn2XnWGuCiHhv4em-T81htHkMZZGdLQ&svctype=4&tempid=h5_group_info)加入 QQ 群聊（群号 585526207）。

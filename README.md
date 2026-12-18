@@ -123,6 +123,10 @@ gradlew / gradlew.bat     # Gradle Wrapper
 完整说明见 [docs/DISCLAIMER.md](docs/DISCLAIMER.md)（应用内「设置 → 免责声明」同步提供）。
 隐私说明见 [docs/PRIVACY.md](docs/PRIVACY.md)（应用内「设置 → 隐私政策」同步提供）。
 
+## 反馈
+
+中国大陆用户可以点击[这里](https://qun.qq.com/universal-share/share?ac=1&authKey=OmChoF4m6RR%2FimaMraPGwlJEQgIDd6WEaU6wQ%2BOGIpImOiqdJADOhjMxqdAhtRg8&busi_data=eyJncm91cENvZGUiOiI1ODU1MjYyMDciLCJ0b2tlbiI6IjFnYXc0VXIrRSszQlg3VDZtZXhkNmtXaUNvZ2VSOTFhUVZnVURSQmV2bGc1YVlWNEFiNG1iUGExNENiSkRJbVgiLCJ1aW4iOiIxNzU4MTA3NTg3In0%3D&data=t37uWSTgBLCtEhuS5dbEk70WKB21iEWCr988feC7w_0P7EGK38EEiBgBn2XnWGuCiHhv4em-T81htHkMZZGdLQ&svctype=4&tempid=h5_group_info)加入 QQ 群聊（群号 585526207）。
+
 ## 贡献
 
 欢迎提交 Issue / PR：型号兼容性反馈（型号 + 可用的功能）、协议抓包、UI 改进、文档修正都很有价值。提交前请先看 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)。

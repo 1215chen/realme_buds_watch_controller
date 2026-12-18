@@ -6,6 +6,10 @@
 
 ![平台](https://img.shields.io/badge/Wear%20OS-4%2B-3DDC84) ![Kotlin](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF) ![Compose](https://img.shields.io/badge/Compose%20for%20Wear%20OS-Material%203-4285F4) ![minSdk](https://img.shields.io/badge/minSdk-26-blue) ![Version](https://img.shields.io/badge/version-1.2.0-4285F4) ![License](https://img.shields.io/badge/License-MIT-green)
 
+## 反馈
+
+中国大陆用户可以点击[这里](https://qun.qq.com/universal-share/share?ac=1&authKey=OmChoF4m6RR%2FimaMraPGwlJEQgIDd6WEaU6wQ%2BOGIpImOiqdJADOhjMxqdAhtRg8&busi_data=eyJncm91cENvZGUiOiI1ODU1MjYyMDciLCJ0b2tlbiI6IjFnYXc0VXIrRSszQlg3VDZtZXhkNmtXaUNvZ2VSOTFhUVZnVURSQmV2bGc1YVlWNEFiNG1iUGExNENiSkRJbVgiLCJ1aW4iOiIxNzU4MTA3NTg3In0%3D&data=t37uWSTgBLCtEhuS5dbEk70WKB21iEWCr988feC7w_0P7EGK38EEiBgBn2XnWGuCiHhv4em-T81htHkMZZGdLQ&svctype=4&tempid=h5_group_info)加入 QQ 群聊（群号 585526207）。
+
 | 主页（已连接） | 设备卡 · 电量环 | 降噪切换 |
 |---|---|---|
 | ![主页](docs/screenshots/ui-home.png) | ![设备卡](docs/screenshots/ui-home-card.png) | ![降噪切换](docs/screenshots/ui-anc.png) |
@@ -122,10 +126,6 @@ gradlew / gradlew.bat     # Gradle Wrapper
 
 完整说明见 [docs/DISCLAIMER.md](docs/DISCLAIMER.md)（应用内「设置 → 免责声明」同步提供）。
 隐私说明见 [docs/PRIVACY.md](docs/PRIVACY.md)（应用内「设置 → 隐私政策」同步提供）。
-
-## 反馈
-
-中国大陆用户可以点击[这里](https://qun.qq.com/universal-share/share?ac=1&authKey=OmChoF4m6RR%2FimaMraPGwlJEQgIDd6WEaU6wQ%2BOGIpImOiqdJADOhjMxqdAhtRg8&busi_data=eyJncm91cENvZGUiOiI1ODU1MjYyMDciLCJ0b2tlbiI6IjFnYXc0VXIrRSszQlg3VDZtZXhkNmtXaUNvZ2VSOTFhUVZnVURSQmV2bGc1YVlWNEFiNG1iUGExNENiSkRJbVgiLCJ1aW4iOiIxNzU4MTA3NTg3In0%3D&data=t37uWSTgBLCtEhuS5dbEk70WKB21iEWCr988feC7w_0P7EGK38EEiBgBn2XnWGuCiHhv4em-T81htHkMZZGdLQ&svctype=4&tempid=h5_group_info)加入 QQ 群聊（群号 585526207）。
 
 ## 贡献
 

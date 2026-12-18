@@ -14,6 +14,14 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_DEMO_MODE, false)
         set(value) = prefs.edit().putBoolean(KEY_DEMO_MODE, value).apply()
 
+    /** 是否已同意当前版本的隐私政策/免责声明；版本号变化会重新征求同意。 */
+    val hasConsent: Boolean
+        get() = prefs.getInt(KEY_CONSENT_VERSION, 0) >= CONSENT_VERSION
+
+    fun acceptConsent() {
+        prefs.edit().putInt(KEY_CONSENT_VERSION, CONSENT_VERSION).apply()
+    }
+
     /** 上次成功连接的设备；应用重启后据此自动回连。 */
     val savedDevice: ScannedDevice?
         get() {
@@ -43,7 +51,9 @@ class AppSettings(context: Context) {
     }
 
     companion object {
+        const val CONSENT_VERSION = 1
         private const val KEY_DEMO_MODE = "demo_mode"
+        private const val KEY_CONSENT_VERSION = "consent_version"
         private const val KEY_DEVICE_ADDRESS = "last_device_address"
         private const val KEY_DEVICE_NAME = "last_device_name"
         private const val KEY_DEVICE_REALME = "last_device_realme"

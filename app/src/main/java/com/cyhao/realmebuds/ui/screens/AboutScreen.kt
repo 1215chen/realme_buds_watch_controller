@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -21,7 +20,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import android.os.Build
 import androidx.navigation.NavHostController
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
@@ -32,8 +30,10 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import com.cyhao.realmebuds.AppInfo
+import com.cyhao.realmebuds.BudsRoutes
 import com.cyhao.realmebuds.R
 import com.cyhao.realmebuds.data.BudsViewModel
+import com.cyhao.realmebuds.ui.components.WearNavRow
 import com.cyhao.realmebuds.ui.components.WearSwitchRow
 import com.cyhao.realmebuds.util.Haptics
 import com.cyhao.realmebuds.ui.components.CrownScrollEffect
@@ -46,6 +46,7 @@ import com.cyhao.realmebuds.ui.components.CrownScrollEffect
 fun AboutScreen(vm: BudsViewModel, navController: NavHostController) {
     val demo by vm.demoMode.collectAsState()
     val state by vm.state.collectAsState()
+    val update by vm.updateState.collectAsState()
     val context = LocalContext.current
     val listState = rememberScalingLazyListState()
     CrownScrollEffect(listState)
@@ -54,6 +55,18 @@ fun AboutScreen(vm: BudsViewModel, navController: NavHostController) {
         state.model.isNotBlank() -> state.model
         state.name.isNotBlank() -> state.name
         else -> null
+    }
+    val updateInfo = update.info
+    val updateSummary = when {
+        update.loading -> stringResource(R.string.update_summary_checking)
+        update.error -> stringResource(R.string.update_summary_error)
+        updateInfo?.hasUpdate == true -> stringResource(
+            R.string.update_summary_available,
+            updateInfo.tagName,
+        )
+
+        updateInfo != null -> stringResource(R.string.update_summary_latest)
+        else -> stringResource(R.string.update_summary_idle)
     }
 
     ScreenScaffold(scrollState = listState) { padding ->
@@ -129,23 +142,35 @@ fun AboutScreen(vm: BudsViewModel, navController: NavHostController) {
                 }
             }
             item {
+                WearNavRow(
+                    iconRes = R.drawable.ic_refresh,
+                    label = stringResource(R.string.update_check_entry),
+                    secondaryLabel = updateSummary,
+                    onClick = { navController.navigate(BudsRoutes.UPDATE) },
+                )
+            }
+            item {
+                WearNavRow(
+                    iconRes = R.drawable.ic_privacy,
+                    label = stringResource(R.string.about_privacy_entry),
+                    secondaryLabel = stringResource(R.string.about_privacy_entry_desc),
+                    onClick = { navController.navigate(BudsRoutes.PRIVACY) },
+                )
+            }
+            item {
+                WearNavRow(
+                    iconRes = R.drawable.ic_policy,
+                    label = stringResource(R.string.about_disclaimer_entry),
+                    secondaryLabel = stringResource(R.string.about_disclaimer_entry_desc),
+                    onClick = { navController.navigate(BudsRoutes.DISCLAIMER) },
+                )
+            }
+            item {
                 WearSwitchRow(
                     checked = demo,
                     onCheckedChange = { if (!Haptics.isSystemHapticsPlatform) Haptics.tick(context); vm.setDemoMode(it) },
                     label = stringResource(R.string.about_demo_mode),
                     secondaryLabel = stringResource(R.string.about_demo_desc),
-                )
-            }
-            item {
-                Text(
-                    text = stringResource(R.string.about_disclaimer),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 6,
                 )
             }
         }

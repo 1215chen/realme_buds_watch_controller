@@ -40,10 +40,20 @@ class BudsViewModel(context: Context) : ViewModel() {
     private val _demoMode = MutableStateFlow(settings.demoMode)
     val demoMode: StateFlow<Boolean> = _demoMode
 
+    private val updateRepository = UpdateRepository(appContext)
+    private val _updateState = MutableStateFlow(UpdateUiState())
+    val updateState: StateFlow<UpdateUiState> = _updateState
+    private var updateCheckJob: Job? = null
+
     private val bindings = mutableListOf<Job>()
 
     init {
         bind(repository)
+        updateRepository.cachedInfo()?.let { cached ->
+            _updateState.value = UpdateUiState(info = cached)
+        }
+        // 启动时异步检查；24h 内命中缓存，无缓存/过期才联网。此时已通过首启同意门。
+        refreshUpdate(force = false)
     }
 
     private fun bind(repo: BudsRepository) {
@@ -69,6 +79,31 @@ class BudsViewModel(context: Context) : ViewModel() {
     fun findBuds() = repository.findBuds()
     fun stopFindBuds() = repository.stopFindBuds()
     fun factoryReset() = repository.factoryReset()
+
+    /**
+     * 检查 GitHub Releases 更新。
+     * @param force true 时忽略 24h 缓存强制联网（进入更新页/点击重试）。
+     */
+    fun refreshUpdate(force: Boolean) {
+        val cached = updateRepository.cachedInfo()
+        if (!force && cached != null && updateRepository.isCacheFresh(cached)) {
+            _updateState.value = UpdateUiState(info = cached)
+            return
+        }
+        if (updateCheckJob?.isActive == true) return
+        val previous = _updateState.value.info ?: cached
+        updateCheckJob = viewModelScope.launch {
+            _updateState.value = UpdateUiState(loading = true, info = previous, error = false)
+            updateRepository.fetchLatest()
+                .onSuccess { info ->
+                    updateRepository.save(info)
+                    _updateState.value = UpdateUiState(info = info)
+                }
+                .onFailure {
+                    _updateState.value = UpdateUiState(info = previous, error = true)
+                }
+        }
+    }
 
     /** 切换演示模式：保存设置并重建仓库。 */
     fun setDemoMode(enabled: Boolean) {

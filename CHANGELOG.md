@@ -1,10 +1,26 @@
 # 更新记录
 
+## v1.2.0（2026-12-18）
+> 自 v1.1.2 起的正式版更新，整合 v1.1.3（测试版）与 v1.2.0 的全部改动；完整发布说明见 [docs/RELEASE_NOTES_v1.2.0.md](docs/RELEASE_NOTES_v1.2.0.md)。
+
+- 修复 [#1](https://github.com/1215chen/realme_buds_watch_controller/issues/1)（OPPO Watch X2 表冠不适配）：修正表冠滚动方向与手指滑动相反、反向滚动卡住的问题；ColorOS Watch 表冠输入映射与 Wear 触觉兼容改由 [Star-ZER0/cnwearoverlay](https://github.com/Star-ZER0/cnwearoverlay) 提供（Apache-2.0 with LLVM Exceptions）
+- 修复 [#2](https://github.com/1215chen/realme_buds_watch_controller/issues/2)（OPPO Enco Air4 不适配）：修复可连接但电量不显示、设置项点击报错；补充 RFCOMM `00001107` / channel 15 / `0x0100` 握手，并按 Enco Air4 profile 映射降噪位
+- 修复降噪切换后按钮回弹：部分型号的降噪等级查询会返回单字节错误值 `01`，不再误判为「关闭」；点击后立即乐观更新，校验响应序号并过滤超时查询的迟到回包；ACK 后保留状态保护窗口并主动查询真实降噪状态，失败时回退并重新同步
+- 修复通用私有 GATT 通道误判导致的「显示已连接但所有操作失败」：先按 OPPO/realme 协议探测，收到有效响应才作为控制通道，探测失败再回退 RFCOMM
+- 接入真实 GitHub Releases 更新检查：启动异步检查 + 更新页手动强制刷新，结果缓存 24 小时；只提示版本，不静默下载/安装；展示最新正式版本、发布日期与更新摘要
+- 更新页接入微思应用商店 / GitHub Releases 两条更新路径，支持复制链接、打开浏览器与弧形 RoundToast；检查失败、已是最新版本均有明确状态与重试入口
+- 新增首次启动同意门：同意隐私政策与免责声明前不创建耳机仓库、不自动回连、不联网；同意状态按政策版本本地保存
+- 新增「隐私政策」页与 docs/PRIVACY.md：说明本地数据、GitHub 联网请求、权限与撤回同意方式；设置页可随时查看
+- 新增「免责声明」页与 docs/DISCLAIMER.md：纳入设置页声明、协议来源、使用风险、数据权限、分发渠道与更新说明；移除设置页底部重复声明
+- 清理未使用的通知/唤醒锁权限，新增 `INTERNET` 权限（仅用于 GitHub 更新检查）
+- 版本号 1.1.3 → 1.2.0（versionCode 20）
+- 注：更新检查依赖 GitHub API，网络不可用或触发限流时会提示失败
+
 ## v1.1.3（2026-12-15）
 - ColorOS Watch 表冠修复：接入 cnwearoverlay 插件，把 OPPO 表冠鼠标滚动映射为 Wear Compose 原生 rotary 输入，移除旧的自定义逐项滚动逻辑
 - 补齐 OPPO 缺失的 Wear 触觉常量兼容
 - Enco Air4 最小协议适配：RFCOMM 增加 `00001107` 与 channel 15、`0x0100` 握手，按机型 profile 映射 ANC 位
-- GATT 通用私有服务不再当作可用控制通道，避免“假连接”后所有操作失败
+- 通用 GATT 私有服务不再直接冒充控制通道，避免“假连接”后所有操作失败（v1.2.0 起改为探测后启用）
 - 版本号 1.1.2 → 1.1.3（versionCode 13）
 - 注：Enco Air4 与 ColorOS 表冠仍需真机反馈验证；联网更新/隐私政策/开屏同意页尚未包含在本版本
 
@@ -41,7 +57,7 @@
 - 能力项改为完全由耳机协议上报动态决定（移除单机型特判，换型号无需改代码）
 - 音效改为 realme 通用 6 档命名
 - 自动回连、左右耳独立手势、关于页显示手表/耳机型号
-- realme Buds T200 真机联调通过：降噪/音效/游戏模式/双设备/手势实际生效
+- 真机联调通过：降噪/音效/游戏模式/双设备/手势实际生效
 
 ## v1.0.5 – v1.0.7
 - 自动回连（应用启动自动连接上次设备，掉线退避重连）

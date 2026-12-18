@@ -397,7 +397,9 @@ internal class RealmeProtocol(
 
     // -------------------------------------------------------------- 降噪解析
     private fun parseAnc(payload: ByteArray): List<ProtocolEvent> {
-        if (payload.isEmpty()) return emptyList()
+        // T200 不支持 ANC 等级子查询时会回单字节错误值（实测 01）；
+        // 把它当成模式会误判为「关闭」，导致切换降噪几秒后被旧查询打回。
+        if (payload.size < 2) return emptyList()
         val value = when {
             payload.size >= 4 -> {
                 val type = (payload[1].toInt() and 0xFF) or ((payload[2].toInt() and 0xFF) shl 8)

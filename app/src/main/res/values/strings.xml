@@ -105,7 +105,10 @@
     <string name="about_design">设计语言：Wear Material Design 3</string>
     <string name="about_demo_mode">演示模式</string>
     <string name="about_demo_desc">使用模拟数据体验全部功能</string>
-    <string name="about_disclaimer">本应用为个人项目，与 realme 官方无关。耳机控制协议来自对 realme Link 客户端的学习，仅供个人使用。</string>
+    <string name="about_disclaimer_entry">免责声明</string>
+    <string name="about_disclaimer_entry_desc">非官方项目说明</string>
+    <string name="about_privacy_entry">隐私政策</string>
+    <string name="about_privacy_entry_desc">数据与权限说明</string>
 
     <!-- 提示消息 -->
     <string name="msg_connected">已连接</string>
@@ -164,5 +167,88 @@
     <string name="home_more_noise_settings">更多降噪设置</string>
     <string name="battery_percentage_content_description">%1$s电量 %2$d%%</string>
     <string name="battery_unknown_content_description">%1$s电量未知</string>
-</resources>
 
+    <!-- 更新界面 -->
+    <string name="update_check_entry">检查更新</string>
+    <string name="update_title">发现新版本</string>
+    <string name="update_title_latest">已是最新版本</string>
+    <string name="update_title_checking">检查更新</string>
+    <string name="update_title_error">检查失败</string>
+    <string name="update_new_label">新版本</string>
+    <string name="update_current_label">当前版本</string>
+    <string name="update_badge">可更新</string>
+    <string name="update_latest_badge">已最新</string>
+    <string name="update_current">当前版本 %1$s · 新版发布 %2$s</string>
+    <string name="update_current_no_date">当前版本 %1$s</string>
+    <string name="update_latest_line">GitHub 最新发布 %1$s · %2$s</string>
+    <string name="update_latest_line_no_date">GitHub 最新发布 %1$s</string>
+    <string name="update_latest_note">当前已是最新版本，无需更新</string>
+    <string name="update_notes">更新内容：%1$s</string>
+    <string name="update_no_notes">查看 GitHub 发布页了解更新内容</string>
+    <string name="update_checking">正在检查更新…</string>
+    <string name="update_check_failed">检查更新失败，请检查网络后重试</string>
+    <string name="update_check_failed_cached">检查失败，显示上次结果</string>
+    <string name="update_retry">重试检查</string>
+    <string name="update_summary_checking">正在检查更新…</string>
+    <string name="update_summary_available">发现 %1$s</string>
+    <string name="update_summary_latest">已是最新版本</string>
+    <string name="update_summary_error">检查失败 · 点击重试</string>
+    <string name="update_summary_idle">点击检查更新</string>
+    <string name="update_store_title">微思应用商店更新</string>
+    <string name="update_store_desc">点击复制商店链接</string>
+    <string name="update_github_title">GitHub Releases</string>
+    <string name="update_github_desc">短按打开浏览器 · 长按复制</string>
+    <string name="update_github_hint">长按 GitHub Releases 可复制发布页链接</string>
+    <string name="update_copied_store">已复制商店链接</string>
+    <string name="update_copied_release">已复制发布页链接</string>
+    <string name="update_no_browser">无浏览器，已复制链接</string>
+
+    <!-- 首次启动同意 -->
+    <string name="consent_title">欢迎使用</string>
+    <string name="consent_intro">使用前请阅读并同意《隐私政策》和《免责声明》。</string>
+    <string name="consent_points">· 联网仅用于检查 GitHub Releases 更新\n· 耳机名称、地址与设置只保存在本机\n· 同意后才联网；不同意则退出应用</string>
+    <string name="consent_view_privacy">隐私政策</string>
+    <string name="consent_view_privacy_desc">数据与联网说明</string>
+    <string name="consent_view_disclaimer">免责声明</string>
+    <string name="consent_view_disclaimer_desc">非官方项目说明</string>
+    <string name="consent_agree">同意并继续</string>
+    <string name="consent_decline">不同意并退出</string>
+    <string name="consent_back">返回</string>
+    <string name="consent_footer">点击「同意并继续」即表示你已阅读并同意上述政策与声明。</string>
+
+    <!-- 隐私政策 -->
+    <string name="privacy_title">隐私政策</string>
+    <string name="privacy_intro">本政策说明「耳机控制器」如何处理你的信息。</string>
+    <string name="privacy_overview_title">概述</string>
+    <string name="privacy_overview_body">本应用由个人开发者维护，不设账号体系，不收集、不出售或共享你的个人信息；耳机控制与偏好设置仅保存在本机。</string>
+    <string name="privacy_local_title">本地保存的数据</string>
+    <string name="privacy_local_body">为了自动回连和记住偏好，应用会在本机保存：上次连接的耳机名称与蓝牙地址、演示模式开关、更新检查缓存（最近一次 GitHub Release 版本信息与检查时间）、隐私政策同意状态。卸载应用或清除应用数据会删除这些内容。</string>
+    <string name="privacy_network_title">联网与第三方请求</string>
+    <string name="privacy_network_body">只有在你同意本政策后，应用才会联网检查更新：向 GitHub Releases API（api.github.com）请求最新正式版本信息，并可能访问 GitHub 发布页。请求由 GitHub 处理，按其规则可能记录 IP、时间与客户端标识；应用不附带账号、统计、广告或崩溃上报 SDK，也不会上传耳机名称、地址、电量、固件或控制数据。更新检查结果在本机缓存 24 小时。</string>
+    <string name="privacy_permissions_title">权限说明</string>
+    <string name="privacy_permissions_body">蓝牙（扫描/连接）：用于发现并控制 realme/OPPO 系耳机；Android 11 及以下按系统要求使用定位权限进行 BLE 扫描，不读取或上传位置。震动：操作反馈。剪贴板：仅在你点击复制更新链接时写入对应公开链接。</string>
+    <string name="privacy_choice_title">你的选择</string>
+    <string name="privacy_choice_body">首次启动时需同意本政策后才能使用；不同意可退出应用。你可以通过清除应用数据或卸载应用撤回同意；也可以关闭网络继续使用本地耳机控制功能。若后续增加新的联网或数据用途，会更新本政策并重新征求同意。</string>
+    <string name="privacy_contact_title">联系与变更</string>
+    <string name="privacy_contact_body">如对本政策有疑问，可通过 GitHub 仓库 Issues（github.com/1215chen/realme_buds_watch_controller/issues）联系。政策更新会在本页与 docs/PRIVACY.md 同步并更新日期。</string>
+    <string name="privacy_footer">最后更新：2026-12-18</string>
+
+    <!-- 免责声明 -->
+    <string name="disclaimer_title">免责声明</string>
+    <string name="disclaimer_intro">使用本应用前，请阅读以下说明。</string>
+    <string name="disclaimer_unofficial_title">非官方个人项目</string>
+    <string name="disclaimer_unofficial_body">本应用为个人项目，与 realme 官方无关，也未获得 realme、OPPO、OnePlus 及其关联公司的授权、认可或赞助。耳机控制协议来自对 realme Link 客户端的学习，仅供个人使用。</string>
+    <string name="disclaimer_protocol_title">协议与商标</string>
+    <string name="disclaimer_protocol_body">协议信息来自公开逆向资料、抓包分析与互操作研究，不保证适用于所有型号或固件；realme、OPPO、OnePlus 等商标、固件与协议权利归其各自所有者。</string>
+    <string name="disclaimer_risk_title">使用风险</string>
+    <string name="disclaimer_risk_body">本应用按“现状”提供，不附带任何明示或默示担保。耳机设置变更、断连、异常耗电或固件行为差异等风险由使用者自行承担；请遵守当地法律及耳机厂商条款，勿在驾驶、高空作业等需要保持环境感知的场景依赖降噪或通透模式。</string>
+    <string name="disclaimer_data_title">数据与权限</string>
+    <string name="disclaimer_data_body">当前版本仅在首次启动同意《隐私政策》后联网检查 GitHub Releases 更新，不内置账号、统计或广告 SDK，不收集或上传个人信息。蓝牙权限仅用于发现和控制耳机；剪贴板仅在你点击复制更新链接时写入对应的公开链接。</string>
+    <string name="disclaimer_distribution_title">分发渠道</string>
+    <string name="disclaimer_distribution_body">后续微思应用商店的上架、分发、下载与渠道更新由微思负责；GitHub 继续提供源码与 Releases。不同渠道的安装包可能经过渠道签名或调整，请以对应渠道的版本说明与校验信息为准。</string>
+    <string name="disclaimer_update_title">更新与联网</string>
+    <string name="disclaimer_update_body">应用不会静默下载或安装 APK；联网检查只读取 GitHub Releases 的正式版本信息，更新由你通过微思应用商店或 GitHub 发布页手动完成。详细的数据处理方式见《隐私政策》。</string>
+    <string name="disclaimer_license_title">开源与第三方</string>
+    <string name="disclaimer_license_body">本项目自有代码与文档采用 MIT 许可；第三方依赖及 cnwearoverlay 的许可与归属见仓库中的 THIRD_PARTY_NOTICES.md 与 licenses/ 目录。</string>
+    <string name="disclaimer_footer">继续使用即表示你已理解以上说明。</string>
+</resources>

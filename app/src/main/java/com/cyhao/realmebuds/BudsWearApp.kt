@@ -29,11 +29,14 @@ import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.cyhao.realmebuds.data.BudsViewModel
 import com.cyhao.realmebuds.ui.screens.AboutScreen
 import com.cyhao.realmebuds.ui.screens.DeviceInfoScreen
+import com.cyhao.realmebuds.ui.screens.DisclaimerScreen
 import com.cyhao.realmebuds.ui.screens.EqualizerScreen
 import com.cyhao.realmebuds.ui.screens.GesturesScreen
 import com.cyhao.realmebuds.ui.screens.HomeScreen
 import com.cyhao.realmebuds.ui.screens.NoiseControlScreen
+import com.cyhao.realmebuds.ui.screens.PrivacyScreen
 import com.cyhao.realmebuds.ui.screens.ScanScreen
+import com.cyhao.realmebuds.ui.screens.UpdateScreen
 
 /** 页面路由常量。 */
 object BudsRoutes {
@@ -44,6 +47,9 @@ object BudsRoutes {
     const val DEVICE_INFO = "info"
     const val SCAN = "scan"
     const val ABOUT = "about"
+    const val UPDATE = "update"
+    const val DISCLAIMER = "disclaimer"
+    const val PRIVACY = "privacy"
 }
 
 @Composable
@@ -75,6 +81,9 @@ fun BudsWearApp(vm: BudsViewModel) {
             composable(BudsRoutes.DEVICE_INFO) { DeviceInfoScreen(vm, navController) }
             composable(BudsRoutes.SCAN) { ScanScreen(vm, navController) }
             composable(BudsRoutes.ABOUT) { AboutScreen(vm, navController) }
+            composable(BudsRoutes.UPDATE) { UpdateScreen(vm, navController) }
+            composable(BudsRoutes.DISCLAIMER) { DisclaimerScreen(vm, navController) }
+            composable(BudsRoutes.PRIVACY) { PrivacyScreen(vm, navController) }
         }
 
         val current = message

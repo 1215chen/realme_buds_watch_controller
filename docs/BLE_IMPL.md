@@ -1,4 +1,4 @@
-﻿# BLE 层实现说明（realme 耳机控制）
+# BLE 层实现说明（realme 耳机控制）
 
 > 代码：`app/src/main/java/com/cyhao/realmebuds/ble/`
 > 更新：2026-11-13 ｜ 目标：让「真我耳机手表控制台」在 Wear OS 上通过真实蓝牙控制 realme 系 TWS 耳机。
@@ -83,7 +83,11 @@ UI/ViewModel ──(public methods)──> HandlerThread "budswear-ble" ──> 
 Disconnected
    │ connect()
    ▼
-Connecting ── GATT 就绪且命中私有写/通知特征 ──> Connected（控制通道 = BLE_GATT）
+Connecting ── GATT 就绪且命中 OPO 服务 ──> Connected（控制通道 = BLE_GATT）
+   │
+   ├── GATT 就绪但只命中通用私有通道 ──> 先探测握手/查询
+   │        ├── 收到有效帧 ──> Connected（控制通道 = BLE_GATT）
+   │        └── 5s 无响应 ──> 关闭 GATT，回退 RFCOMM
    │
    ├── GATT 就绪但只有标准服务 ──> Connected（标准兜底：电量/型号/固件）
    │        └── 若设备为真我系 → 尝试 RFCOMM
@@ -95,7 +99,7 @@ Connecting ── GATT 就绪且命中私有写/通知特征 ──> Connected�
 ```
 
 - GATT：`connectGatt(context, false, callback, TRANSPORT_LE)` → `discoverServices()` → 选择私有通道 → `requestMtu(247)` → `setCharacteristicNotification` + 写 CCCD → 读 BAS/DIS → 就绪。
-- 私有通道选择：优先 OPO 服务（写 `0100079a-…`/通知 `0200079a-…`）；找不到时退化为「非标准服务中同时有可写与可通知特征」的通用通道（realme Link 的私有 UUID 可能随型号配置下发，APK 静态分析未拿到字面量）。
+- 私有通道选择：优先 OPO 服务（写 `0100079a-…`/通知 `0200079a-…`）；找不到时退化为「非标准服务中同时有可写与可通知特征」的通用通道（realme Link 的私有 UUID 可能随型号配置下发，APK 静态分析未拿到字面量）。通用通道只作为候选，必须先按 OPO 握手/初始化流程探测并收到有效帧，避免把无关服务误当控制通道（realme Buds T200 实测使用 `000008a4-…` 通用服务）。
 - RFCOMM：依次尝试 `OPO_SERVICE`、`SPP_SERVICE` 的 secure → insecure socket；realme 系列真实可用。
 - 连接整体超时 12s，RFCOMM 额外 10s；所有 `SecurityException`/`IOException` 均捕获。
 
@@ -122,7 +126,14 @@ BLE GATT 私有通道额外先做 HELLO（`0x0100`）→ REGISTER（`0x8500`，t
 - 超时重试：非静默命令重试 1 次；静默初始化命令不重试，只继续下一条，不打扰用户。
 - 用户操作优先：用户命令入队时丢弃尚未发送的静默初始化查询，避免等待过久。
 - 失败：emit `R.string.msg_failed`；成功：emit `R.string.msg_command_sent`（初始化/查询不提示）。
-- 收到响应帧后先按 ACK 完成队列项，再交给协议层解析状态事件，保证「先解析真实状态、后乐观更新」。
+- 收到响应帧后先按 ACK 完成队列项，再交给协议层解析状态事件；降噪切换采用乐观更新 + ACK 确认 + 校验查询。
+- 响应序号：设备回显请求序号时按序号匹配（`T200` 实测回显）；超时查询的迟到响应、序号不匹配的 ACK 一律丢弃，不再覆盖新状态。
+
+ANC 状态同步：
+
+- 用户切换后立即乐观更新，命令 ACK 后保留 3s 保护窗口，忽略与目标不一致的旧状态事件；
+- 窗口结束主动查询一次真实状态；失败时回退到最后确认值并静默重新同步；
+- T200 不支持 ANC 等级子查询时返回单字节 `01`，解析层不再把它当作「关闭」模式。
 
 ---
 
@@ -273,4 +284,3 @@ gradle.bat :app:compileDebugKotlin
 - 本仓库 APK 分析：`docs/PROTOCOL.md`、`docs/PROTOCOL.md`
 
 > 说明：以上外部资料仅作为协议证据使用；耳机控制协议来自对 realme Link 客户端的学习，本项目为非官方开源项目，与 realme 官方无关。
-

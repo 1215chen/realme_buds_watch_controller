@@ -109,8 +109,23 @@ internal object BleConstants {
     /** 描述符写完成后的就绪兜底延时。 */
     const val GATT_READY_FALLBACK_MS: Long = 1_200L
 
+    /**
+     * 通用私有 GATT 通道的探测窗口：先按 OPO 握手/查询发送，收到任意有效帧
+     * 才确认它是控制通道；无响应则关闭 GATT 并回退 RFCOMM。
+     */
+    const val GENERIC_GATT_PROBE_TIMEOUT_MS: Long = 5_000L
+
     /** 单条命令等待 ACK/响应的超时。 */
     const val COMMAND_TIMEOUT_MS: Long = 2_500L
+
+    /**
+     * 用户切换降噪后的保护窗口：期间忽略与目标不一致的旧状态事件，
+     * 窗口结束后主动向耳机查询一次真实状态。
+     */
+    const val ANC_SETTLE_MS: Long = 3_000L
+
+    /** 校验查询的兜底超时；即使查询无响应，也要停止屏蔽设备事件。 */
+    const val ANC_VERIFY_TIMEOUT_MS: Long = 6_000L
 
     /** 非 silent 命令的额外重试次数。 */
     const val COMMAND_MAX_RETRIES: Int = 1

@@ -101,6 +101,23 @@ class BleBudsRepository(
     private val commandQueue = ArrayDeque<PendingCommand>()
     private var pendingCommand: PendingCommand? = null
     private var pendingTimeoutRunnable: Runnable? = null
+    private var pendingRequestSeq: Int = -1
+    private var sequenceEchoMode: Int = SEQ_ECHO_UNKNOWN
+
+    // ------------------------------------------------------------- ANC 状态同步
+    /**
+     * 降噪是唯一会被订阅事件持续推送、且页面频繁切换的状态。
+     * 用代次把「用户刚下发的目标状态」和「设备稍后上报的旧状态」分开：
+     * - 点击后立即乐观更新；
+     * - 收到 ACK 后再保留一个保护窗口，丢掉迟到的旧事件；
+     * - 窗口结束主动查询真实状态，避免把设备真实回退也永久屏蔽。
+     */
+    private var ancGeneration: Long = 0L
+    private var ancTarget: AncSnapshot? = null
+    private var ancConfirmed: AncSnapshot? = null
+    private var ancConfirmedGeneration: Long = 0L
+    private var ancSettleRunnable: Runnable? = null
+    private var ancVerifyTimeoutRunnable: Runnable? = null
 
     // ----------------------------------------------------------------- 连接状态
     private var gattTransport: GattTransport? = null
@@ -115,6 +132,8 @@ class BleBudsRepository(
     private var lastDevice: ScannedDevice? = null
     private var modelFromGatt: String = ""
     private var firmwareFromGatt: String = ""
+    private var genericGattProbePending: Boolean = false
+    private var genericGattProbeTimeoutRunnable: Runnable? = null
     private var reconnectAttempts: Int = 0
     private var userDisconnect: Boolean = false
     private var connectedAnnounced: Boolean = false
@@ -318,6 +337,10 @@ class BleBudsRepository(
         connectedAnnounced = false
         assembler.reset()
         receivedFrameCount = 0
+        pendingRequestSeq = -1
+        sequenceEchoMode = SEQ_ECHO_UNKNOWN
+        cancelGenericGattProbe()
+        resetAncTracking()
     }
 
     private fun closeGattTransport() {
@@ -334,15 +357,17 @@ class BleBudsRepository(
     }
 
     private val gattCallbacks = object : GattTransport.Callbacks {
-        override fun onGattReady(opoChannelAvailable: Boolean) {
+        override fun onGattReady(opoChannelAvailable: Boolean, genericChannelAvailable: Boolean) {
             if (closed) return
             gattReady = true
-            if (opoChannelAvailable) {
-                activeControlChannel(ControlChannel.BLE_GATT)
-            } else {
-                // 标准 GATT 可用：先展示电量/型号/固件，再尝试 RFCOMM 拿私有控制通道。
-                announceConnectedIfNeeded()
-                if (targetIsRealme && !rfcommTried) startRfcommConnection()
+            when {
+                opoChannelAvailable -> activeControlChannel(ControlChannel.BLE_GATT)
+                genericChannelAvailable -> startGenericGattProbe()
+                else -> {
+                    // 标准 GATT 可用：先展示电量/型号/固件，再尝试 RFCOMM 拿私有控制通道。
+                    announceConnectedIfNeeded()
+                    if (targetIsRealme && !rfcommTried) startRfcommConnection()
+                }
             }
         }
 
@@ -373,6 +398,15 @@ class BleBudsRepository(
             if (closed) return
             gattReady = false
             gattTransport = null
+            if (genericGattProbePending) {
+                cancelGenericGattProbe()
+                controlChannel = ControlChannel.NONE
+                commandQueue.clear()
+                pendingCommand = null
+                pendingRequestSeq = -1
+                cancelPendingTimeout()
+                assembler.reset()
+            }
             when {
                 !connectedAnnounced -> {
                     if (targetIsRealme && !rfcommTried) startRfcommConnection() else failConnection()
@@ -430,12 +464,66 @@ class BleBudsRepository(
     /** 私有控制通道就绪：广播连接成功并开始拉取初始状态。 */
     private fun activeControlChannel(channel: ControlChannel) {
         if (closed) return
+        cancelGenericGattProbe()
         controlChannel = channel
         handler.removeCallbacks(connectTimeoutRunnable)
         assembler.reset()
         receivedFrameCount = 0
         announceConnectedIfNeeded()
         startInitSequence()
+    }
+
+    /**
+     * 通用私有 GATT 服务先按 OPO 握手/初始化流程探测。
+     * 收到任意有效帧才广播「已连接」，否则关闭 GATT 回退 RFCOMM，
+     * 避免出现「显示已连接但所有操作失败」的假连接。
+     */
+    private fun startGenericGattProbe() {
+        if (closed || genericGattProbePending || controlChannel != ControlChannel.NONE) return
+        genericGattProbePending = true
+        controlChannel = ControlChannel.BLE_GATT
+        Log.i(TAG, "probing generic private GATT channel")
+        startInitSequence()
+        val timeout = Runnable { onGenericGattProbeTimeout() }
+        genericGattProbeTimeoutRunnable = timeout
+        handler.postDelayed(timeout, BleConstants.GENERIC_GATT_PROBE_TIMEOUT_MS)
+    }
+
+    private fun onGenericGattProbeFrame() {
+        if (!genericGattProbePending) return
+        genericGattProbePending = false
+        cancelGenericGattProbeTimer()
+        Log.i(TAG, "generic private GATT channel responded, using it as control channel")
+        announceConnectedIfNeeded()
+    }
+
+    private fun onGenericGattProbeTimeout() {
+        genericGattProbeTimeoutRunnable = null
+        if (closed || !genericGattProbePending) return
+        genericGattProbePending = false
+        Log.w(TAG, "generic private GATT channel did not respond, falling back to RFCOMM")
+        controlChannel = ControlChannel.NONE
+        commandQueue.clear()
+        pendingCommand = null
+        pendingRequestSeq = -1
+        cancelPendingTimeout()
+        assembler.reset()
+        closeGattTransport()
+        if (targetIsRealme && !rfcommTried) {
+            startRfcommConnection()
+        } else {
+            failConnection()
+        }
+    }
+
+    private fun cancelGenericGattProbeTimer() {
+        genericGattProbeTimeoutRunnable?.let(handler::removeCallbacks)
+        genericGattProbeTimeoutRunnable = null
+    }
+
+    private fun cancelGenericGattProbe() {
+        cancelGenericGattProbeTimer()
+        genericGattProbePending = false
     }
 
     private fun announceConnectedIfNeeded() {
@@ -467,28 +555,34 @@ class BleBudsRepository(
         _messages.tryEmit(R.string.msg_connected)
     }
 
-    // ============================================================== 命令队列
+// ============================================================== 命令队列
     private fun sendCommand(
         command: ProtocolCommand,
         onSuccess: (() -> Unit)? = null,
+        onFailure: (() -> Unit)? = null,
         silent: Boolean = false,
         probeDialect: Boolean = false,
-    ) {
-        if (closed) return
+        ancVerifyGeneration: Long? = null,
+    ): Boolean {
+        if (closed) return false
         if (controlChannel == ControlChannel.NONE) {
             if (!silent) _messages.tryEmit(R.string.msg_failed)
-            return
+            onFailure?.invoke()
+            return false
         }
         if (!silent) dropQueuedIntrospection()
         commandQueue.addLast(
             PendingCommand(
                 protocolCommand = command,
                 onSuccess = onSuccess,
+                onFailure = onFailure,
                 silent = silent,
                 probeDialect = probeDialect,
+                ancVerifyGeneration = ancVerifyGeneration,
             )
         )
         if (pendingCommand == null) sendNextCommand()
+        return true
     }
 
     /** 用户操作优先：丢掉尚未发送的静默初始化查询，避免设置命令等待过久。 */
@@ -501,22 +595,30 @@ class BleBudsRepository(
         val next = commandQueue.removeFirstOrNull()
         if (next == null) {
             pendingCommand = null
+            pendingRequestSeq = -1
             return
         }
         pendingCommand = next
-        writeCommand(next)
+        pendingRequestSeq = writeCommand(next)
         val timeout = Runnable { onCommandTimeout(next) }
         pendingTimeoutRunnable = timeout
         handler.postDelayed(timeout, BleConstants.COMMAND_TIMEOUT_MS)
     }
 
-    private fun writeCommand(command: PendingCommand) {
+    /** 返回本次编码使用的序号，用于把响应和请求对应起来。 */
+    private fun writeCommand(command: PendingCommand): Int {
+        val usedDialect = dialect
         val frame = frameEncoder.encode(
-            dialect,
+            usedDialect,
             command.protocolCommand.command,
             command.protocolCommand.payload,
         )
+        val seq = when (usedDialect) {
+            FrameDialect.OPO -> frame[6].toInt() and 0xFF
+            FrameDialect.TL -> frame[2].toInt() and 0xFF
+        }
         writeFrame(frame)
+        return seq
     }
 
     private fun ByteArray.hex(): String = joinToString("") { "%02X".format(it) }
@@ -533,6 +635,7 @@ class BleBudsRepository(
     private fun onCommandTimeout(command: PendingCommand) {
         if (pendingCommand !== command) return
         pendingCommand = null
+        pendingRequestSeq = -1
         cancelPendingTimeout()
 
         // 帧方言探测：OPO 完全无回包时切换 Telink 帧再试一次。
@@ -550,7 +653,10 @@ class BleBudsRepository(
             return
         }
 
-        if (!command.silent) _messages.tryEmit(R.string.msg_failed)
+        if (!command.silent) {
+            command.onFailure?.invoke()
+            _messages.tryEmit(R.string.msg_failed)
+        }
         sendNextCommand()
     }
 
@@ -566,6 +672,7 @@ class BleBudsRepository(
         if (closed) return
         assembler.feed(data) { frame ->
             receivedFrameCount++
+            onGenericGattProbeFrame()
             if (frame.dialect != dialect) {
                 dialect = frame.dialect
                 Log.i(TAG, "detected frame dialect ${frame.dialect}")
@@ -576,31 +683,67 @@ class BleBudsRepository(
 
     private fun handleFrame(frame: ProtocolFrame) {
         val pending = pendingCommand
+        var matched = false
+        var ancVerifyGeneration: Long? = null
         if (pending != null && frame.command == pending.protocolCommand.expectedAck) {
-            Log.d(TAG, "ACK cmd=0x%04X".format(pending.protocolCommand.command))
-            pendingCommand = null
-            cancelPendingTimeout()
-            pending.onSuccess?.invoke()
-            sendNextCommand()
-        }
-        protocol.parse(frame).forEach { applyEvent(it) }
-    }
-
-    private fun applyEvent(event: ProtocolEvent) {
-        when (event) {
-            is ProtocolEvent.Battery -> updateState { copy(battery = event.info) }
-            is ProtocolEvent.Anc -> updateState {
-                copy(
-                    ancMode = event.mode,
-                    ancLevel = event.level ?: ancLevel,
-                    // 只有收到带等级的 ANC 状态才认为该型号支持降噪等级
-                    capabilities = if (event.level != null) {
-                        capabilities.copy(ancLevel = true)
+            matched = when (sequenceEchoMode) {
+                SEQ_ECHO_UNKNOWN -> {
+                    // 用首个响应学习该设备是否回显请求序号；学习前不因序号不同丢包。
+                    sequenceEchoMode = if (pendingRequestSeq >= 0 && frame.seq == pendingRequestSeq) {
+                        SEQ_ECHO_SUPPORTED
                     } else {
-                        capabilities
-                    },
+                        SEQ_ECHO_UNSUPPORTED
+                    }
+                    true
+                }
+
+                SEQ_ECHO_SUPPORTED -> pendingRequestSeq >= 0 && frame.seq == pendingRequestSeq
+                else -> true
+            }
+            if (matched) {
+                Log.d(
+                    TAG,
+                    "ACK cmd=0x%04X seq=0x%02X".format(
+                        pending.protocolCommand.command,
+                        frame.seq,
+                    ),
+                )
+                ancVerifyGeneration = pending.ancVerifyGeneration
+                pendingCommand = null
+                pendingRequestSeq = -1
+                cancelPendingTimeout()
+                pending.onSuccess?.invoke()
+                sendNextCommand()
+            } else {
+                Log.d(
+                    TAG,
+                    "ignore late ACK cmd=0x%04X seq=0x%02X expectedSeq=0x%02X".format(
+                        frame.command,
+                        frame.seq,
+                        pendingRequestSeq,
+                    ),
                 )
             }
+        }
+        if (!matched && frame.isResponse) {
+            // 超时查询的迟到响应不属于当前请求，不能覆盖用户刚设置的状态。
+            Log.d(
+                TAG,
+                "ignore unmatched response cmd=0x%04X seq=0x%02X pending=%s".format(
+                    frame.command,
+                    frame.seq,
+                    pendingCommand?.protocolCommand?.command?.let { "0x%04X".format(it) } ?: "none",
+                ),
+            )
+            return
+        }
+        protocol.parse(frame).forEach { applyEvent(it, ancVerifyGeneration) }
+    }
+
+    private fun applyEvent(event: ProtocolEvent, ancVerifyGeneration: Long? = null) {
+        when (event) {
+            is ProtocolEvent.Battery -> updateState { copy(battery = event.info) }
+            is ProtocolEvent.Anc -> applyAncEvent(event, ancVerifyGeneration)
 
             is ProtocolEvent.Eq -> updateState {
                 val resolved = eqPresetFromId(event.presetId)
@@ -637,6 +780,168 @@ class BleBudsRepository(
             is ProtocolEvent.Firmware -> updateState { copy(firmware = event.version) }
         }
     }
+
+    // ============================================================== ANC 同步策略
+    private fun applyAncEvent(event: ProtocolEvent.Anc, verifyGeneration: Long? = null) {
+        val current = currentAncSnapshot()
+        val incoming = AncSnapshot(event.mode, event.level ?: current.level)
+        val target = ancTarget
+        val authoritative = verifyGeneration != null && verifyGeneration == ancGeneration
+
+        if (target != null && !authoritative) {
+            val matches = target.mode == event.mode &&
+                (event.mode != AncMode.NoiseCancellation ||
+                    event.level == null ||
+                    event.level == target.level)
+            if (!matches) {
+                Log.d(
+                    TAG,
+                    "ignore stale ANC event mode=${event.mode} level=${event.level} " +
+                        "target=$target gen=$ancGeneration",
+                )
+                return
+            }
+            Log.d(TAG, "ANC event matches optimistic target=$target")
+            applyAncSnapshot(incoming, levelReported = event.level != null)
+            ancConfirmed = incoming
+            ancConfirmedGeneration = maxOf(ancConfirmedGeneration, ancGeneration)
+            return
+        }
+
+        if (authoritative && target != null) {
+            Log.i(
+                TAG,
+                "ANC verification gen=$verifyGeneration " +
+                    "target=$target actual=${event.mode}/${event.level}",
+            )
+            clearAncTarget()
+        }
+        applyAncSnapshot(incoming, levelReported = event.level != null)
+        ancConfirmed = incoming
+        ancConfirmedGeneration = maxOf(ancConfirmedGeneration, ancGeneration)
+    }
+
+    private fun applyAncSnapshot(snapshot: AncSnapshot, levelReported: Boolean) {
+        updateState {
+            copy(
+                ancMode = snapshot.mode,
+                ancLevel = snapshot.level,
+                // 只有收到带等级的 ANC 状态才认为该型号支持降噪等级
+                capabilities = if (levelReported) {
+                    capabilities.copy(ancLevel = true)
+                } else {
+                    capabilities
+                },
+            )
+        }
+    }
+
+    private fun currentAncSnapshot(): AncSnapshot =
+        AncSnapshot(_state.value.ancMode, _state.value.ancLevel)
+
+    private fun beginAncMutation(target: AncSnapshot): Long {
+        if (ancTarget == null) {
+            // 记录最后一次设备确认值，命令彻底失败时回退到它。
+            ancConfirmed = currentAncSnapshot()
+        }
+        cancelAncTimers()
+        ancGeneration += 1
+        ancTarget = target
+        applyAncSnapshot(target, levelReported = false)
+        Log.d(TAG, "ANC user target=$target gen=$ancGeneration confirmed=$ancConfirmed")
+        return ancGeneration
+    }
+
+    private fun onAncSetAck(generation: Long, target: AncSnapshot) {
+        if (generation >= ancConfirmedGeneration) {
+            ancConfirmed = target
+            ancConfirmedGeneration = generation
+        }
+        if (generation != ancGeneration || ancTarget != target) {
+            Log.d(TAG, "ignore ACK for superseded ANC target=$target gen=$generation")
+            return
+        }
+        Log.d(TAG, "ANC set confirmed by device target=$target gen=$generation")
+        applyAncSnapshot(target, levelReported = false)
+        scheduleAncSettle(generation)
+    }
+
+    private fun onAncSetFailure(generation: Long) {
+        if (generation != ancGeneration) {
+            Log.d(TAG, "ignore failure for superseded ANC command gen=$generation")
+            return
+        }
+        val rollback = ancConfirmed ?: currentAncSnapshot()
+        Log.w(TAG, "ANC set failed, rollback to $rollback")
+        clearAncTarget()
+        applyAncSnapshot(rollback, levelReported = false)
+        ancConfirmed = rollback
+        ancConfirmedGeneration = ancGeneration
+        // 失败也可能是 ACK 丢失而耳机已生效；稍后静默查询一次真实状态。
+        handler.post {
+            if (closed || controlChannel == ControlChannel.NONE) return@post
+            sendCommand(protocol.ancModeRequest(), silent = true)
+            if (_state.value.ancMode == AncMode.NoiseCancellation) {
+                sendCommand(protocol.ancLevelRequest(), silent = true)
+            }
+        }
+    }
+
+    private fun scheduleAncSettle(generation: Long) {
+        cancelAncTimers()
+        val settle = Runnable {
+            ancSettleRunnable = null
+            if (generation != ancGeneration || ancTarget == null) return@Runnable
+            val target = ancTarget ?: return@Runnable
+            Log.i(TAG, "ANC settle window elapsed, verify actual state for target=$target")
+            sendCommand(
+                protocol.ancModeRequest(),
+                silent = true,
+                ancVerifyGeneration = generation,
+            )
+            if (target.mode == AncMode.NoiseCancellation) {
+                sendCommand(
+                    protocol.ancLevelRequest(),
+                    silent = true,
+                    ancVerifyGeneration = generation,
+                )
+            }
+            val timeout = Runnable {
+                ancVerifyTimeoutRunnable = null
+                if (generation != ancGeneration || ancTarget == null) return@Runnable
+                Log.w(TAG, "ANC verification timed out, stop blocking device events")
+                clearAncTarget()
+            }
+            ancVerifyTimeoutRunnable = timeout
+            handler.postDelayed(timeout, BleConstants.ANC_VERIFY_TIMEOUT_MS)
+        }
+        ancSettleRunnable = settle
+        handler.postDelayed(settle, BleConstants.ANC_SETTLE_MS)
+    }
+
+    private fun clearAncTarget() {
+        cancelAncTimers()
+        ancTarget = null
+        ancGeneration += 1
+    }
+
+    private fun cancelAncTimers() {
+        ancSettleRunnable?.let(handler::removeCallbacks)
+        ancSettleRunnable = null
+        ancVerifyTimeoutRunnable?.let(handler::removeCallbacks)
+        ancVerifyTimeoutRunnable = null
+    }
+
+    private fun resetAncTracking() {
+        cancelAncTimers()
+        ancTarget = null
+        ancConfirmed = null
+        ancConfirmedGeneration = 0L
+        ancGeneration += 1
+        Log.d(TAG, "ANC tracking reset gen=$ancGeneration")
+    }
+
+    private data class AncSnapshot(val mode: AncMode, val level: AncLevel)
 
     // ============================================================== 初始化序列
     private fun startInitSequence() {
@@ -693,19 +998,25 @@ class BleBudsRepository(
 
     // ================================================================ 控制命令
     override fun setAncMode(mode: AncMode) = runOnBleThread {
-        sendCommand(protocol.ancSet(mode, _state.value.ancLevel), onSuccess = {
-            updateState { copy(ancMode = mode) }
-        })
+        val target = AncSnapshot(mode, _state.value.ancLevel)
+        val generation = beginAncMutation(target)
+        sendCommand(
+            protocol.ancSet(target.mode, target.level),
+            onSuccess = { onAncSetAck(generation, target) },
+            onFailure = { onAncSetFailure(generation) },
+        )
     }
 
     override fun setAncLevel(level: AncLevel) = runOnBleThread {
         val current = _state.value
         if (current.ancMode == AncMode.NoiseCancellation) {
-            sendCommand(protocol.ancSet(AncMode.NoiseCancellation, level), onSuccess = {
-                updateState {
-                    copy(ancMode = AncMode.NoiseCancellation, ancLevel = level)
-                }
-            })
+            val target = AncSnapshot(AncMode.NoiseCancellation, level)
+            val generation = beginAncMutation(target)
+            sendCommand(
+                protocol.ancSet(target.mode, target.level),
+                onSuccess = { onAncSetAck(generation, target) },
+                onFailure = { onAncSetFailure(generation) },
+            )
         } else {
             // 未开启降噪时耳机不接受等级设置：只记录本地状态，开启降噪时随模式一起下发。
             updateState { copy(ancLevel = level) }
@@ -795,6 +1106,7 @@ class BleBudsRepository(
         handler.post {
             handler.removeCallbacks(connectTimeoutRunnable)
             handler.removeCallbacks(reconnectRunnable)
+            cancelGenericGattProbe()
             cancelPendingTimeout()
             scanner.close()
             closeTransports()
@@ -842,9 +1154,11 @@ class BleBudsRepository(
     private data class PendingCommand(
         val protocolCommand: ProtocolCommand,
         val onSuccess: (() -> Unit)? = null,
+        val onFailure: (() -> Unit)? = null,
         val silent: Boolean = false,
         val retries: Int = 0,
         val probeDialect: Boolean = false,
+        val ancVerifyGeneration: Long? = null,
     )
 
     private enum class ControlChannel {
@@ -855,5 +1169,8 @@ class BleBudsRepository(
 
     private companion object {
         const val TAG = "BleBudsRepository"
+        const val SEQ_ECHO_UNKNOWN = 0
+        const val SEQ_ECHO_SUPPORTED = 1
+        const val SEQ_ECHO_UNSUPPORTED = 2
     }
 }

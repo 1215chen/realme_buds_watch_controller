@@ -23,6 +23,7 @@ import java.util.UUID
  * 1. 先找 OPO 服务（[BleConstants.OPO_SERVICE]）中的写/通知特征；
  * 2. 找不到时退化为「非标准服务里同时具备可写 + 可通知特征」的通用通道
  *    （realme Link 的私有 UUID 可能随型号配置下发，静态分析未拿到字面量）。
+ *    通用通道只作为候选，由仓库先用 OPO 握手/查询探测，收到有效帧后才启用。
  *
  * GATT 操作规范：
  * - Android 的 GATT 操作必须串行：一次只允许一个未完成操作；
@@ -40,7 +41,7 @@ internal class GattTransport(
 ) {
 
     internal interface Callbacks {
-        fun onGattReady(opoChannelAvailable: Boolean)
+        fun onGattReady(opoChannelAvailable: Boolean, genericChannelAvailable: Boolean)
         fun onGattData(data: ByteArray)
         fun onGattBatteryLevel(level: Int)
         fun onGattModel(model: String)
@@ -73,6 +74,7 @@ internal class GattTransport(
     private var setupFinished = false
     private var opoChannelAvailable = false
     private var usingOpoService = false
+    private var usingGenericService = false
 
     private val connectTimeoutRunnable = Runnable {
         if (!ready && !closed) {
@@ -364,6 +366,9 @@ internal class GattTransport(
 
         this.writeCharacteristic = writeCharacteristic
         this.usingOpoService = opoServiceMatched
+        this.usingGenericService = !opoServiceMatched &&
+            writeCharacteristic != null &&
+            notifiable.isNotEmpty()
         this.writeType = resolveWriteType(writeCharacteristic)
         notifyCharacteristics.clear()
         notifyCharacteristics.addAll(notifiable)
@@ -504,11 +509,14 @@ internal class GattTransport(
         handler.removeCallbacks(connectTimeoutRunnable)
         handler.removeCallbacks(readyRunnable)
         ready = true
-        // 通用私有服务只能作为基础信息兜底；没命中 OPO 服务时不宣称控制通道可用，
-        // 让上层改走 RFCOMM（Enco 等型号）。
-        opoChannelAvailable = usingOpoService && writeCharacteristic != null &&
+        val controlReady = writeCharacteristic != null &&
             (!notifyExpected || subscribedCount > 0)
-        callbacks.onGattReady(opoChannelAvailable)
+        // OPO 服务直接作为控制通道；通用私有服务只作为「候选」，由仓库探测握手/查询
+        // 是否有真实响应后再启用，避免把无关服务误当控制通道，也兼容 T200 等
+        // 实际使用通用私有服务的型号。
+        opoChannelAvailable = usingOpoService && controlReady
+        val genericChannelAvailable = usingGenericService && controlReady
+        callbacks.onGattReady(opoChannelAvailable, genericChannelAvailable)
     }
 
     private fun resolveWriteType(characteristic: BluetoothGattCharacteristic?): Int {

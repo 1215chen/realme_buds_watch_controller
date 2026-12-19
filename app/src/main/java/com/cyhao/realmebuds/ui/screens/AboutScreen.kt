@@ -35,6 +35,7 @@ import com.cyhao.realmebuds.R
 import com.cyhao.realmebuds.data.BudsViewModel
 import com.cyhao.realmebuds.ui.components.WearNavRow
 import com.cyhao.realmebuds.ui.components.WearSwitchRow
+import com.cyhao.realmebuds.ui.components.QqGroupCard
 import com.cyhao.realmebuds.util.Haptics
 import com.cyhao.realmebuds.ui.components.CrownScrollEffect
 
@@ -140,6 +141,9 @@ fun AboutScreen(vm: BudsViewModel, navController: NavHostController) {
                         textAlign = TextAlign.Center,
                     )
                 }
+            }
+            item {
+                QqGroupCard()
             }
             item {
                 WearNavRow(

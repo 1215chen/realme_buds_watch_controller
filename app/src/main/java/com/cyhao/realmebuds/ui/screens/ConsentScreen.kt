@@ -36,6 +36,7 @@ import com.cyhao.realmebuds.ui.components.DisclaimerDocument
 import com.cyhao.realmebuds.ui.components.LegalDocument
 import com.cyhao.realmebuds.ui.components.LegalDocumentList
 import com.cyhao.realmebuds.ui.components.PrivacyDocument
+import com.cyhao.realmebuds.ui.components.QqGroupCard
 import com.cyhao.realmebuds.ui.components.WearNavRow
 
 /**
@@ -145,6 +146,7 @@ private fun ConsentOverview(
                 }
             }
         }
+        item { QqGroupCard() }
         item {
             WearNavRow(
                 iconRes = R.drawable.ic_privacy,

@@ -4,11 +4,11 @@
 >
 > **本项目是非官方开源项目，与 realme、OPPO、OnePlus 及其关联公司没有任何关系**；「realme」「OPPO」等商标归其各自所有者。协议信息来自对客户端行为的互操作研究，仅供个人学习与设备互操作使用。
 
-![平台](https://img.shields.io/badge/Wear%20OS-4%2B-3DDC84) ![Kotlin](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF) ![Compose](https://img.shields.io/badge/Compose%20for%20Wear%20OS-Material%203-4285F4) ![minSdk](https://img.shields.io/badge/minSdk-26-blue) ![Version](https://img.shields.io/badge/version-1.2.0-4285F4) ![License](https://img.shields.io/badge/License-MIT-green)
+![平台](https://img.shields.io/badge/Wear%20OS-4%2B-3DDC84) ![Kotlin](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF) ![Compose](https://img.shields.io/badge/Compose%20for%20Wear%20OS-Material%203-4285F4) ![minSdk](https://img.shields.io/badge/minSdk-26-blue) ![Version](https://img.shields.io/badge/version-1.2.0--fix-4285F4) ![License](https://img.shields.io/badge/License-MIT-green)
 
 ## 反馈
 
-中国大陆用户可以点击[这里](https://qun.qq.com/universal-share/share?ac=1&authKey=OmChoF4m6RR%2FimaMraPGwlJEQgIDd6WEaU6wQ%2BOGIpImOiqdJADOhjMxqdAhtRg8&busi_data=eyJncm91cENvZGUiOiI1ODU1MjYyMDciLCJ0b2tlbiI6IjFnYXc0VXIrRSszQlg3VDZtZXhkNmtXaUNvZ2VSOTFhUVZnVURSQmV2bGc1YVlWNEFiNG1iUGExNENiSkRJbVgiLCJ1aW4iOiIxNzU4MTA3NTg3In0%3D&data=t37uWSTgBLCtEhuS5dbEk70WKB21iEWCr988feC7w_0P7EGK38EEiBgBn2XnWGuCiHhv4em-T81htHkMZZGdLQ&svctype=4&tempid=h5_group_info)加入 QQ 群聊（群号 585526207）。
+中国大陆用户可以点击[这里](https://qun.qq.com/universal-share/share?ac=1&authKey=OmChoF4m6RR%2FimaMraPGwlJEQgIDd6WEaU6wQ%2BOGIpImOiqdJADOhjMxqdAhtRg8&busi_data=eyJncm91cENvZGUiOiI1ODU1MjYyMDciLCJ0b2tlbiI6IjFnYXc0VXIrRSszQlg3VDZtZXhkNmtXaUNvZ2VSOTFhUVZnVURSQmV2bGc1YVlWNEFiNG1iUGExNENiSkRJbVgiLCJ1aW4iOiIxNzU4MTA3NTg3In0%3D&data=t37uWSTgBLCtEhuS5dbEk70WKB21iEWCr988feC7w_0P7EGK38EEiBgBn2XnWGuCiHhv4em-T81htHkMZZGdLQ&svctype=4&tempid=h5_group_info)加入 QQ 群聊（群号 585526207）；应用内开屏同意页和设置页也会显示群号。
 
 | 主页（已连接） | 设备卡 · 电量环 | 降噪切换 |
 |---|---|---|
@@ -33,6 +33,7 @@
 - **演示模式**：没有耳机也能完整体验界面
 - **检查更新**：同意隐私政策后启动异步检查 GitHub Releases 最新正式版本（24 小时缓存），设置页/更新页可手动刷新；只提示版本，不静默下载或安装；提供微思应用商店与 GitHub Releases 两条更新路径
 - **隐私与合规**：首次启动同意隐私政策与免责声明；设置页可查看完整「隐私政策」「免责声明」，说明本地数据、联网更新、权限与分发渠道
+- **反馈与交流**：开屏同意页与设置页展示 QQ 群号 585526207（仅展示，不做跳转）
 - **平台适配**：Wear OS 4/5 已验证；OPPO Watch（ColorOS Watch）自 1.1.1 起支持，OPPO Watch X2 已真机实测可用。ColorOS Watch 表冠输入映射与 Wear 触觉兼容通过 [Star-ZER0/cnwearoverlay](https://github.com/Star-ZER0/cnwearoverlay) 接入
 
 ## 支持的耳机
@@ -57,12 +58,12 @@
 
 ## 安装
 
-1. 从 [Releases](../../releases) 下载签名 APK（当前版本 `buds-wear-controller-1.2.0.apk`）；
+1. 从 [Releases](../../releases) 下载签名 APK（当前版本 `buds-wear-controller-1.2.0-fix.apk`）；
 2. 手表打开开发者选项与无线调试（Wear OS：设置 → 系统 → 开发者选项 → 无线调试）；
 3. 安装：
 
 ```bash
-adb install -r buds-wear-controller-1.2.0.apk
+adb install -r buds-wear-controller-1.2.0-fix.apk
 adb shell am start -n com.cyhao.realmebuds/com.cyhao.realmebuds.MainActivity
 ```
 
@@ -133,7 +134,7 @@ gradlew / gradlew.bat     # Gradle Wrapper
 
 ## 更新记录
 
-完整版本历史见 [CHANGELOG.md](CHANGELOG.md)；v1.2.0 发布说明（汇总自 v1.1.2 起的全部更新）见 [docs/RELEASE_NOTES_v1.2.0.md](docs/RELEASE_NOTES_v1.2.0.md)。
+完整版本历史见 [CHANGELOG.md](CHANGELOG.md)；v1.2.0-fix 发布说明见 [docs/RELEASE_NOTES_v1.2.0-fix.md](docs/RELEASE_NOTES_v1.2.0-fix.md)，v1.2.0 完整说明见 [docs/RELEASE_NOTES_v1.2.0.md](docs/RELEASE_NOTES_v1.2.0.md)。
 
 ## License
 

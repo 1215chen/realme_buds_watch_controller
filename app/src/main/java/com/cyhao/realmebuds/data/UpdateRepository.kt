@@ -45,15 +45,16 @@ class UpdateRepository(context: Context) {
         return runCatching {
             val json = JSONObject(raw)
             val version = json.getString("version")
+            val tagName = json.optString("tagName", "v$version")
             ReleaseInfo(
                 version = version,
-                tagName = json.optString("tagName", "v$version"),
+                tagName = tagName,
                 publishedDate = json.optString("publishedDate", ""),
                 notes = json.optString("notes", ""),
                 releaseUrl = json.optString("releaseUrl", GITHUB_RELEASE_URL)
                     .ifBlank { GITHUB_RELEASE_URL },
                 checkedAt = json.optLong("checkedAt", 0L),
-                hasUpdate = compareVersions(version, AppInfo.VERSION) > 0,
+                hasUpdate = compareVersions(tagName, AppInfo.VERSION) > 0,
             )
         }.getOrNull()
     }
@@ -111,7 +112,7 @@ class UpdateRepository(context: Context) {
                 releaseUrl = json.optString("html_url", GITHUB_RELEASE_URL)
                     .ifBlank { GITHUB_RELEASE_URL },
                 checkedAt = System.currentTimeMillis(),
-                hasUpdate = compareVersions(version, AppInfo.VERSION) > 0,
+                hasUpdate = compareVersions(tagName, AppInfo.VERSION) > 0,
             )
         } finally {
             connection.disconnect()
@@ -128,27 +129,40 @@ class UpdateRepository(context: Context) {
         private const val KEY_CACHE = "latest_release"
         private const val CACHE_TTL_MS = 24L * 60L * 60L * 1000L
 
-        /** 把 `v1.2.3` / `1.2.3` / `v1.2.3-beta` 规范为 `1.2.3`。 */
+        /** 把 `v1.2.3` / `1.2.3` / `v1.2.3-fix` 规范为 `1.2.3`。 */
         fun normalizeVersion(tag: String): String? {
             val match = Regex("""v?(\d+)\.(\d+)\.(\d+)""").find(tag.trim()) ?: return null
             return "${match.groupValues[1]}.${match.groupValues[2]}.${match.groupValues[3]}"
         }
 
-        /** 返回 a 相对 b 的版本大小：>0 表示 a 更新。 */
+        /**
+         * 返回 a 相对 b 的版本大小：>0 表示 a 更新。
+         * 基础版本相同时，带后缀的修复版（如 `1.2.0-fix`）视为比无后缀的正式版更新。
+         */
         fun compareVersions(a: String, b: String): Int {
             val left = versionParts(a) ?: return 0
             val right = versionParts(b) ?: return 0
             for (index in 0 until 3) {
-                val diff = left[index] - right[index]
+                val diff = left.numbers[index] - right.numbers[index]
                 if (diff != 0) return diff
             }
-            return 0
+            if (left.suffix == right.suffix) return 0
+            return when {
+                left.suffix.isEmpty() -> -1
+                right.suffix.isEmpty() -> 1
+                else -> left.suffix.compareTo(right.suffix, ignoreCase = true)
+            }
         }
 
-        private fun versionParts(version: String): List<Int>? {
-            val match = Regex("""(\d+)\.(\d+)\.(\d+)""").find(version) ?: return null
-            return match.groupValues.drop(1).mapNotNull { it.toIntOrNull() }
-                .takeIf { it.size == 3 }
+        private data class ParsedVersion(val numbers: List<Int>, val suffix: String)
+
+        private fun versionParts(version: String): ParsedVersion? {
+            val match = Regex("""v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?""")
+                .find(version.trim()) ?: return null
+            val numbers = match.groupValues.drop(1).take(3)
+                .mapNotNull { it.toIntOrNull() }
+                .takeIf { it.size == 3 } ?: return null
+            return ParsedVersion(numbers, match.groupValues[4])
         }
 
         private fun cleanNotes(raw: String): String {

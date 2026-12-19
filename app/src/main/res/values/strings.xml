@@ -215,6 +215,9 @@
     <string name="consent_decline">不同意并退出</string>
     <string name="consent_back">返回</string>
     <string name="consent_footer">点击「同意并继续」即表示你已阅读并同意上述政策与声明。</string>
+    <string name="qq_group_title">反馈与交流</string>
+    <string name="qq_group_label">QQ 群：%1$s</string>
+    <string name="qq_group_number" translatable="false">585526207</string>
 
     <!-- 隐私政策 -->
     <string name="privacy_title">隐私政策</string>

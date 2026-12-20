@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
+import com.cyhao.realmebuds.AppInfo
 import com.cyhao.realmebuds.R
 import com.cyhao.realmebuds.data.AncLevel
 import com.cyhao.realmebuds.data.AncMode
@@ -214,6 +215,10 @@ class BleBudsRepository(
         protocol = RealmeProtocol(
             BleConstants.BLE_HANDSHAKE_TOKEN,
             DeviceProfile.fromDeviceName(device.name),
+        )
+        Log.i(
+            TAG,
+            "connect device='$targetName' profile=${protocol.profile} app=${AppInfo.VERSION}",
         )
         modelFromGatt = ""
         firmwareFromGatt = ""
@@ -701,6 +706,35 @@ class BleBudsRepository(
                 else -> true
             }
             if (matched) {
+                // OPPO/realme 写命令的响应首字节是状态：00 表示接受；0E 表示未佩戴入耳，
+                // 其他非零值表示被拒绝。若不处理，UI 会先乐观显示新状态，直到回读才发现没生效。
+                val status = frame.payload.firstOrNull()?.toInt()?.and(0xFF)
+                if (status != null && status != 0x00) {
+                    Log.w(
+                        TAG,
+                        "rejected cmd=0x%04X seq=0x%02X status=0x%02X".format(
+                            pending.protocolCommand.command,
+                            frame.seq,
+                            status,
+                        ),
+                    )
+                    pendingCommand = null
+                    pendingRequestSeq = -1
+                    cancelPendingTimeout()
+                    pending.onFailure?.invoke()
+                    if (!pending.silent) {
+                        val messageRes = if (
+                            frame.command == OpoCommand.ANC_CONFIG_ACK && status == 0x0E
+                        ) {
+                            R.string.msg_anc_need_wear
+                        } else {
+                            R.string.msg_failed
+                        }
+                        _messages.tryEmit(messageRes)
+                    }
+                    sendNextCommand()
+                    return
+                }
                 Log.d(
                     TAG,
                     "ACK cmd=0x%04X seq=0x%02X".format(
@@ -737,6 +771,22 @@ class BleBudsRepository(
             )
             return
         }
+        if (
+            frame.command == OpoCommand.ANC_CONFIG_RET ||
+            (
+                frame.command == OpoCommand.SUBSCRIPTION_RET &&
+                    frame.payload.isNotEmpty() &&
+                    (frame.payload[0].toInt() and 0xFF) == OpoSubscriptionType.ANC_MODE
+                )
+        ) {
+            Log.d(
+                TAG,
+                "ANC raw profile=${protocol.profile} cmd=0x%04X payload=%s".format(
+                    frame.command,
+                    frame.payload.hex(),
+                ),
+            )
+        }
         protocol.parse(frame).forEach { applyEvent(it, ancVerifyGeneration) }
     }
 
@@ -744,6 +794,7 @@ class BleBudsRepository(
         when (event) {
             is ProtocolEvent.Battery -> updateState { copy(battery = event.info) }
             is ProtocolEvent.Anc -> applyAncEvent(event, ancVerifyGeneration)
+            is ProtocolEvent.AncLevelReport -> applyAncLevelEvent(event.level)
 
             is ProtocolEvent.Eq -> updateState {
                 val resolved = eqPresetFromId(event.presetId)
@@ -787,6 +838,10 @@ class BleBudsRepository(
         val incoming = AncSnapshot(event.mode, event.level ?: current.level)
         val target = ancTarget
         val authoritative = verifyGeneration != null && verifyGeneration == ancGeneration
+        Log.d(
+            TAG,
+            "ANC mode event mode=${event.mode} level=${event.level} profile=${protocol.profile} target=$target",
+        )
 
         if (target != null && !authoritative) {
             val matches = target.mode == event.mode &&
@@ -821,6 +876,34 @@ class BleBudsRepository(
         ancConfirmedGeneration = maxOf(ancConfirmedGeneration, ancGeneration)
     }
 
+    /**
+     * 等级上报只更新等级，绝不单独把模式改成降噪。
+     * 例如 OnePlus Buds 4 在关闭状态下也会响应等级查询（0x0040），旧解析会因此误显示降噪。
+     */
+    private fun applyAncLevelEvent(level: AncLevel) {
+        val target = ancTarget
+        if (target != null) {
+            val matches = target.mode == AncMode.NoiseCancellation && target.level == level
+            if (!matches) {
+                Log.d(TAG, "ignore ANC level event level=$level target=$target gen=$ancGeneration")
+                return
+            }
+            updateState { copy(capabilities = capabilities.copy(ancLevel = true)) }
+            ancConfirmed = (ancConfirmed ?: currentAncSnapshot()).copy(level = level)
+            ancConfirmedGeneration = maxOf(ancConfirmedGeneration, ancGeneration)
+            return
+        }
+        val current = currentAncSnapshot()
+        updateState {
+            copy(
+                ancLevel = level,
+                capabilities = capabilities.copy(ancLevel = true),
+            )
+        }
+        ancConfirmed = current.copy(level = level)
+        Log.d(TAG, "ANC level reported level=$level mode=${current.mode}")
+    }
+
     private fun applyAncSnapshot(snapshot: AncSnapshot, levelReported: Boolean) {
         updateState {
             copy(
@@ -848,7 +931,10 @@ class BleBudsRepository(
         ancGeneration += 1
         ancTarget = target
         applyAncSnapshot(target, levelReported = false)
-        Log.d(TAG, "ANC user target=$target gen=$ancGeneration confirmed=$ancConfirmed")
+        Log.d(
+            TAG,
+            "ANC user target=$target gen=$ancGeneration confirmed=$ancConfirmed profile=${protocol.profile}",
+        )
         return ancGeneration
     }
 

@@ -14,8 +14,8 @@ android {
         applicationId = "com.cyhao.realmebuds"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "1.2.0-fix"
+        versionCode = 23
+        versionName = "1.2.2"
 
         // minSdk 26：兼容 ColorOS Watch（OPPO Watch 1/2/3/4 等，Android 8.0+）与 Wear OS 3/4/5
         vectorDrawables.useSupportLibrary = false
@@ -75,10 +75,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     implementation("androidx.core:core-ktx:1.15.0")
+
+    testImplementation("junit:junit:4.13.2")
 }
-
-
-
 
 
 

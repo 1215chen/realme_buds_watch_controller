@@ -123,6 +123,8 @@ internal data class ProtocolCommand(
 internal sealed interface ProtocolEvent {
     data class Battery(val info: BatteryInfo) : ProtocolEvent
     data class Anc(val mode: AncMode, val level: AncLevel?) : ProtocolEvent
+    /** 0x010C 04 01 / 0x0204 03 04 01 的降噪等级上报：只更新等级，不改变当前模式。 */
+    data class AncLevelReport(val level: AncLevel) : ProtocolEvent
     data class Eq(val presetId: Int) : ProtocolEvent
     data class GameMode(val enabled: Boolean) : ProtocolEvent
     data class DualConnection(val enabled: Boolean) : ProtocolEvent
@@ -400,23 +402,56 @@ internal class RealmeProtocol(
         // T200 不支持 ANC 等级子查询时会回单字节错误值（实测 01）；
         // 把它当成模式会误判为「关闭」，导致切换降噪几秒后被旧查询打回。
         if (payload.size < 2) return emptyList()
-        val value = when {
-            payload.size >= 4 -> {
-                val type = (payload[1].toInt() and 0xFF) or ((payload[2].toInt() and 0xFF) shl 8)
-                if (type == OpoAncType.MODE || type == OpoAncType.DYNAMIC_LEVEL) {
-                    payload[3].toInt() and 0xFF
-                } else {
-                    payload[payload.size - 1].toInt() and 0xFF
+        // OPPO/realme 的 0x0204 订阅中，03 02 .. 是写入回声/保持循环掩码，不是当前模式。
+        // Free4 实测写入后会回 03 02 01 <mask>，误当模式会导致切换几秒后回弹。
+        if (payload.size >= 4 &&
+            (payload[0].toInt() and 0xFF) == OpoSubscriptionType.ANC_MODE &&
+            (payload[1].toInt() and 0xFF) == 0x02
+        ) {
+            return emptyList()
+        }
+        if (payload.size >= 4) {
+            val type = (payload[1].toInt() and 0xFF) or ((payload[2].toInt() and 0xFF) shl 8)
+            return when (type) {
+                OpoAncType.MODE -> {
+                    val event = profile.ancEvent(readLeValue(payload, 3)) ?: return emptyList()
+                    listOf(ProtocolEvent.Anc(event.first, event.second))
+                }
+
+                OpoAncType.DYNAMIC_LEVEL -> {
+                    val level = profile.ancLevelEvent(readLeValue(payload, 3)) ?: return emptyList()
+                    listOf(ProtocolEvent.AncLevelReport(level))
+                }
+
+                else -> {
+                    // Free4 / OnePlus Buds 4 只接受明确的模式/等级事件；未知类型（含 03 02 的
+                    // 保持循环掩码）一律忽略。其他 profile 保留旧的兜底解析。
+                    if (profile.strictAncEvents) return emptyList()
+                    val event = profile.ancEvent(payload[payload.size - 1].toInt() and 0xFF)
+                        ?: return emptyList()
+                    listOf(ProtocolEvent.Anc(event.first, event.second))
                 }
             }
+        }
 
-            payload.size == 3 && (payload[1].toInt() and 0xFF) == 0x01 ->
-                payload[2].toInt() and 0xFF
-
-            else -> payload[payload.size - 1].toInt() and 0xFF
+        if (profile.strictAncEvents) return emptyList()
+        val value = if (payload.size == 3 && (payload[1].toInt() and 0xFF) == 0x01) {
+            payload[2].toInt() and 0xFF
+        } else {
+            payload[payload.size - 1].toInt() and 0xFF
         }
         val event = profile.ancEvent(value) ?: return emptyList()
         return listOf(ProtocolEvent.Anc(event.first, event.second))
+    }
+
+    /** 读取从 [from] 开始的 1-4 字节 little-endian 值；Free4 的通透上报值 0x0100 需要两个字节。 */
+    private fun readLeValue(payload: ByteArray, from: Int): Int {
+        var value = 0
+        val end = minOf(payload.size, from + 4)
+        for (index in end - 1 downTo from) {
+            value = (value shl 8) or (payload[index].toInt() and 0xFF)
+        }
+        return value
     }
 
     // ---------------------------------------------------------------- EQ 解析

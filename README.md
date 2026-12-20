@@ -4,7 +4,7 @@
 >
 > **本项目是非官方开源项目，与 realme、OPPO、OnePlus 及其关联公司没有任何关系**；「realme」「OPPO」等商标归其各自所有者。协议信息来自对客户端行为的互操作研究，仅供个人学习与设备互操作使用。
 
-![平台](https://img.shields.io/badge/Wear%20OS-4%2B-3DDC84) ![Kotlin](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF) ![Compose](https://img.shields.io/badge/Compose%20for%20Wear%20OS-Material%203-4285F4) ![minSdk](https://img.shields.io/badge/minSdk-26-blue) ![Version](https://img.shields.io/badge/version-1.2.0--fix-4285F4) ![License](https://img.shields.io/badge/License-MIT-green)
+![平台](https://img.shields.io/badge/Wear%20OS-4%2B-3DDC84) ![Kotlin](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF) ![Compose](https://img.shields.io/badge/Compose%20for%20Wear%20OS-Material%203-4285F4) ![minSdk](https://img.shields.io/badge/minSdk-26-blue) ![Version](https://img.shields.io/badge/version-1.2.2-4285F4) ![License](https://img.shields.io/badge/License-MIT-green)
 
 ## 反馈
 
@@ -42,7 +42,8 @@
 
 - ✅ **已真机验证**：realme / OPPO 系 TWS 耳机（核心控制功能实测可用，具体能力依型号与固件而异）
 - ✅ **已真机验证（OPPO 组合）**：**OPPO Watch X2 + OPPO Enco Air 5 Pro** 实测可用（安装、连接与基础控制正常）
-- 🟡 **已适配待更多反馈**：**OPPO Enco Air4**（针对 Issue #2 补充 RFCOMM/握手与降噪位映射；不同固件可用项可能不同）
+- 🟡 **已适配待更多反馈**：**OPPO Enco Air4**（针对 Issue #2 补充 RFCOMM/握手与降噪位映射；不同固件可用项可能不同；v1.2.2 回归复测正常）
+- 🟡 **已适配待更多反馈**：**OPPO Enco Free4 / OnePlus Buds 4**（各自独立 ANC profile、写入/上报双表与写入回声过滤；OnePlus 等级上报不改变模式；OnePlus Buds 4 已由用户真机复测，Free4 欢迎更多反馈）
 - ✅ **平台兼容**：Wear OS 4/5 真机验证；OPPO Watch（ColorOS Watch）自 1.1.1 起可安装（minSdk 26），OPPO Watch X2 已实测，表冠/震动做了兼容适配
 - 🟡 **理论支持**：采用同一协议族的 realme TWS（Buds T 系列、Buds Air 系列、Buds Q / Air Neo 等）与部分 OPPO/OnePlus Enco 系列；是否全部可用取决于该型号的命令支持子集，欢迎反馈实测结果
 - ❌ **不支持**：非 realme/OPPO 品牌耳机（只能做标准 BLE 电量/信息读取），以及协议完全不同的头戴/颈挂型号
@@ -58,12 +59,12 @@
 
 ## 安装
 
-1. 从 [Releases](../../releases) 下载签名 APK（当前版本 `buds-wear-controller-1.2.0-fix.apk`）；
+1. 从 [Releases](../../releases) 下载签名 APK（当前版本 `buds-wear-controller-1.2.2.apk`）；
 2. 手表打开开发者选项与无线调试（Wear OS：设置 → 系统 → 开发者选项 → 无线调试）；
 3. 安装：
 
 ```bash
-adb install -r buds-wear-controller-1.2.0-fix.apk
+adb install -r buds-wear-controller-1.2.2.apk
 adb shell am start -n com.cyhao.realmebuds/com.cyhao.realmebuds.MainActivity
 ```
 
@@ -134,7 +135,7 @@ gradlew / gradlew.bat     # Gradle Wrapper
 
 ## 更新记录
 
-完整版本历史见 [CHANGELOG.md](CHANGELOG.md)；v1.2.0-fix 发布说明见 [docs/RELEASE_NOTES_v1.2.0-fix.md](docs/RELEASE_NOTES_v1.2.0-fix.md)，v1.2.0 完整说明见 [docs/RELEASE_NOTES_v1.2.0.md](docs/RELEASE_NOTES_v1.2.0.md)。
+完整版本历史见 [CHANGELOG.md](CHANGELOG.md)；v1.2.2 发布说明见 [docs/RELEASE_NOTES_v1.2.2.md](docs/RELEASE_NOTES_v1.2.2.md)，v1.2.0 完整说明见 [docs/RELEASE_NOTES_v1.2.0.md](docs/RELEASE_NOTES_v1.2.0.md)。
 
 ## License
 

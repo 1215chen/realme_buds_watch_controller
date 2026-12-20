@@ -118,6 +118,7 @@
     <string name="msg_scan_finished">扫描完成</string>
     <string name="msg_scanning">开始扫描…</string>
     <string name="msg_failed">操作失败</string>
+    <string name="msg_anc_need_wear">请将耳机佩戴入耳后再切换</string>
     <string name="msg_find_buds">耳机正在播放提示音</string>
     <string name="msg_reset_done">已恢复出厂设置</string>
     <string name="msg_bt_not_ready">蓝牙未就绪或未授权</string>

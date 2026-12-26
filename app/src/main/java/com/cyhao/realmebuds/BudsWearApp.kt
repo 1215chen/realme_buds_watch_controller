@@ -36,6 +36,7 @@ import com.cyhao.realmebuds.ui.screens.HomeScreen
 import com.cyhao.realmebuds.ui.screens.NoiseControlScreen
 import com.cyhao.realmebuds.ui.screens.PrivacyScreen
 import com.cyhao.realmebuds.ui.screens.ScanScreen
+import com.cyhao.realmebuds.ui.screens.SupportScreen
 import com.cyhao.realmebuds.ui.screens.UpdateScreen
 
 /** 页面路由常量。 */
@@ -50,6 +51,7 @@ object BudsRoutes {
     const val UPDATE = "update"
     const val DISCLAIMER = "disclaimer"
     const val PRIVACY = "privacy"
+    const val SUPPORT = "support"
 }
 
 @Composable
@@ -84,6 +86,7 @@ fun BudsWearApp(vm: BudsViewModel) {
             composable(BudsRoutes.UPDATE) { UpdateScreen(vm, navController) }
             composable(BudsRoutes.DISCLAIMER) { DisclaimerScreen(vm, navController) }
             composable(BudsRoutes.PRIVACY) { PrivacyScreen(vm, navController) }
+            composable(BudsRoutes.SUPPORT) { SupportScreen() }
         }
 
         val current = message

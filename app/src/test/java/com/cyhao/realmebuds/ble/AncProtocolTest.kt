@@ -236,7 +236,7 @@ class AncProtocolTest {
         )
         assertEquals(listOf(ProtocolEvent.AncLevelReport(AncLevel.Medium)), levelEvents)
 
-        // 回声/保持循环帧不当作模式；Air5 Pro 不沿用 Free4 的兼容别名。
+        // 回声/保持循环帧不当作模式。
         assertTrue(
             parse(
                 DeviceProfile.ENCO_AIR5_PRO,
@@ -244,8 +244,15 @@ class AncProtocolTest {
                 bytes(0x03, 0x02, 0x01, 0x20, 0x00),
             ).isEmpty()
         )
-        assertNull(DeviceProfile.ENCO_AIR5_PRO.ancEvent(0x0001))
-        assertNull(DeviceProfile.ENCO_AIR5_PRO.ancEvent(0x0004))
+        // 部分 Air5 Pro 固件可能直接回报写入位，兼容 Off/通透别名。
+        assertEquals(AncMode.Off to null, DeviceProfile.ENCO_AIR5_PRO.ancEvent(0x0001))
+        assertEquals(AncMode.Transparency to null, DeviceProfile.ENCO_AIR5_PRO.ancEvent(0x0004))
+        val transparencyAlias = event(
+            DeviceProfile.ENCO_AIR5_PRO,
+            OpoCommand.SUBSCRIPTION_RET,
+            bytes(0x03, 0x01, 0x01, 0x04, 0x00),
+        )
+        assertEquals(AncMode.Transparency, transparencyAlias.mode)
     }
 
     @Test

@@ -4,7 +4,7 @@
 >
 > **本项目是非官方开源项目，与 realme、OPPO、OnePlus 及其关联公司没有任何关系**；「realme」「OPPO」等商标归其各自所有者。协议信息来自对客户端行为的互操作研究，仅供个人学习与设备互操作使用。
 
-![平台](https://img.shields.io/badge/Wear%20OS-4%2B-3DDC84) ![Kotlin](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF) ![Compose](https://img.shields.io/badge/Compose%20for%20Wear%20OS-Material%203-4285F4) ![minSdk](https://img.shields.io/badge/minSdk-26-blue) ![Version](https://img.shields.io/badge/version-1.2.3-4285F4) ![License](https://img.shields.io/badge/License-MIT-green)
+![平台](https://img.shields.io/badge/Wear%20OS-4%2B-3DDC84) ![Kotlin](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF) ![Compose](https://img.shields.io/badge/Compose%20for%20Wear%20OS-Material%203-4285F4) ![minSdk](https://img.shields.io/badge/minSdk-26-blue) ![Version](https://img.shields.io/badge/version-1.2.3--fix-4285F4) ![License](https://img.shields.io/badge/License-MIT-green)
 
 ## 反馈
 
@@ -36,6 +36,7 @@
 - **扫描/连接权限分离**：Android 12+ 扫描只申请 `BLUETOOTH_SCAN`，点击设备连接时再单独申请 `BLUETOOTH_CONNECT`；授权后自动继续扫描，蓝牙开关变化自动停止/重扫
 - **隐私与合规**：首次启动同意隐私政策与免责声明；设置页可查看完整「隐私政策」「免责声明」，说明本地数据、联网更新、权限与分发渠道
 - **反馈与交流**：开屏同意页与设置页展示 QQ 群号 585526207（仅展示，不做跳转）
+- **支持开发**：设置 → 关于 → 支持开发；展示一段感谢文案、支付宝二维码和微信赞赏码，扫码请作者喝杯咖啡（纯自愿）
 - **平台适配**：Wear OS 4/5 已验证；OPPO Watch（ColorOS Watch）自 1.1.1 起支持，OPPO Watch X2 已真机实测可用。ColorOS Watch 表冠输入映射与 Wear 触觉兼容通过 [Star-ZER0/cnwearoverlay](https://github.com/Star-ZER0/cnwearoverlay) 接入
 
 ## 支持的耳机
@@ -43,7 +44,7 @@
 本项目不是按型号白名单硬编码，而是按 **realme/OPPO 系私有协议**通用适配：
 
 - ✅ **已真机验证**：realme / OPPO 系 TWS 耳机（核心控制功能实测可用，具体能力依型号与固件而异）
-- ✅ **已真机验证（OPPO 组合）**：**OPPO Watch X2 + OPPO Enco Air 5 Pro** 安装、连接与基础控制正常；v1.2.3 起使用独立 `ENCO_AIR5_PRO` ANC profile（基于 2026-12-26 抓包日志，ANC 切换待复测）
+- ✅ **已真机验证（OPPO 组合）**：**OPPO Watch X2 + OPPO Enco Air 5 Pro** 安装、连接与基础控制正常；v1.2.3 起使用独立 `ENCO_AIR5_PRO` ANC profile，v1.2.3-fix 修复长状态消息导致的命令格式误判与误报失败（基于 2026-12-26 用户日志，待复测）
 - 🟡 **已适配待更多反馈**：**OPPO Enco Air4**（针对 Issue #2 补充 RFCOMM/握手与降噪位映射；不同固件可用项可能不同；v1.2.2 回归复测正常）
 - 🟡 **已适配待更多反馈**：**OPPO Enco Free4 / OnePlus Buds 4**（各自独立 ANC profile、写入/上报双表与写入回声过滤；OnePlus 等级上报不改变模式；OnePlus Buds 4 已由用户真机复测，Free4 欢迎更多反馈）
 - 🟡 **已适配待更多反馈**：**OPPO Enco Air5 Pro**（独立 `ENCO_AIR5_PRO` profile：关闭 `0x01`、通透 `0x04`、降噪等级 `0x10/0x20/0x40/0x80`；依据 2026-12-26 诊断日志新增，待真机复测）
@@ -63,12 +64,12 @@
 
 ## 安装
 
-1. 从 [Releases](../../releases) 下载签名 APK（当前版本 `buds-wear-controller-1.2.3.apk`）；
+1. 从 [Releases](../../releases) 下载签名 APK（当前版本 `buds-wear-controller-1.2.3-fix.apk`）；
 2. 手表打开开发者选项与无线调试（Wear OS：设置 → 系统 → 开发者选项 → 无线调试）；
 3. 安装：
 
 ```bash
-adb install -r buds-wear-controller-1.2.3.apk
+adb install -r buds-wear-controller-1.2.3-fix.apk
 adb shell am start -n com.cyhao.realmebuds/com.cyhao.realmebuds.MainActivity
 ```
 
@@ -139,7 +140,7 @@ gradlew / gradlew.bat     # Gradle Wrapper
 
 ## 更新记录
 
-完整版本历史见 [CHANGELOG.md](CHANGELOG.md)；v1.2.3 发布说明见 [docs/RELEASE_NOTES_v1.2.3.md](docs/RELEASE_NOTES_v1.2.3.md)，v1.2.2 发布说明见 [docs/RELEASE_NOTES_v1.2.2.md](docs/RELEASE_NOTES_v1.2.2.md)，v1.2.0 完整说明见 [docs/RELEASE_NOTES_v1.2.0.md](docs/RELEASE_NOTES_v1.2.0.md)。
+完整版本历史见 [CHANGELOG.md](CHANGELOG.md)；v1.2.3-fix 发布说明见 [docs/RELEASE_NOTES_v1.2.3-fix.md](docs/RELEASE_NOTES_v1.2.3-fix.md)，v1.2.3 发布说明见 [docs/RELEASE_NOTES_v1.2.3.md](docs/RELEASE_NOTES_v1.2.3.md)，v1.2.2 发布说明见 [docs/RELEASE_NOTES_v1.2.2.md](docs/RELEASE_NOTES_v1.2.2.md)，v1.2.0 完整说明见 [docs/RELEASE_NOTES_v1.2.0.md](docs/RELEASE_NOTES_v1.2.0.md)。
 
 ## License
 

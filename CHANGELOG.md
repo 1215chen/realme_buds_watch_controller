@@ -1,5 +1,13 @@
 # 更新记录
 
+## v1.2.3-fix（2026-12-26）
+- **Air5 Pro 长帧解析修复**：OPO 帧支持多字节 LEB128 长度（165/185/429 字节 JSON 状态帧）与分片拼接；收到首个有效帧后锁定方言，避免长帧解析卡住后被误判成 TL，导致后续所有命令发错格式、Air5 不响应
+- **Air5 Pro 降噪误报失败修复**：收到与目标一致的状态推送立即确认成功并取消等待 ACK；ACK 超时先静默查询真实状态，确认已成功就不弹“操作失败”、不回滚；被后续操作取代的旧命令不再弹过期失败提示；兼容 Off `0x0001` / 通透 `0x0004` 上报值
+- **支持开发页面**：设置 → 关于 → 支持开发；展示感谢文案、支付宝二维码、微信赞赏码，纯自愿支持
+- 新增 `FrameAssemblerTest`（长 LEB128 帧、分片、推送整包、TL 兼容）；协议/帧测试共 13 项通过
+- 版本号 1.2.3 → 1.2.3-fix（versionCode 24 → 25）；发布说明见 [docs/RELEASE_NOTES_v1.2.3-fix.md](docs/RELEASE_NOTES_v1.2.3-fix.md)
+- 注：Air5 Pro 长帧/ACK 修复依据 2026-12-26 用户最新诊断日志；支持开发页未在真机做视觉验收，欢迎反馈
+
 ## v1.2.3（2026-12-26）
 - **OPPO Enco Air5 Pro 独立 ANC profile**：新增 `ENCO_AIR5_PRO`，写入关闭 `0x01`、通透 `0x04`、降噪等级 `Deep 0x10 / Medium 0x20 / Light 0x40 / Smart 0x80`；上报关闭 `0x0008`、通透 `0x0100`、ANC 父节点 `0x0002` 与等级位。依据 2026-12-26 抓包日志：旧包按 `REALME` 发通透 `0x02`，实际回报 `0x0020`（误进降噪）；关闭 `0x01` 回 `0x0008`（被旧表误读为降噪深度）。只匹配 `encoair5pro`，避免误伤 `realme Buds Air 5 Pro`
 - **未识别型号不再默认套 REALME 旧表**：未识别的 OPPO / OnePlus / Enco 型号改走现代 HeyMelody 兜底 profile `HEYMELODY`；明确含 `realme` 的名称保留 `REALME`；`Enco Air4` / `Air4s` / `Air4i` 走旧 Air4 表，`Enco Air4 Pro` 走现代兜底

@@ -157,6 +157,14 @@ fun AboutScreen(vm: BudsViewModel, navController: NavHostController) {
             }
             item {
                 WearNavRow(
+                    iconRes = R.drawable.ic_support,
+                    label = stringResource(R.string.about_support_entry),
+                    secondaryLabel = stringResource(R.string.about_support_entry_desc),
+                    onClick = { navController.navigate(BudsRoutes.SUPPORT) },
+                )
+            }
+            item {
+                WearNavRow(
                     iconRes = R.drawable.ic_privacy,
                     label = stringResource(R.string.about_privacy_entry),
                     secondaryLabel = stringResource(R.string.about_privacy_entry_desc),

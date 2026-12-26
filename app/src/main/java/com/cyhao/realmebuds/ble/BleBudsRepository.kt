@@ -116,6 +116,7 @@ class BleBudsRepository(
      */
     private var ancGeneration: Long = 0L
     private var ancTarget: AncSnapshot? = null
+    private var ancFailureVerifyGeneration: Long = -1L
     private var ancConfirmed: AncSnapshot? = null
     private var ancConfirmedGeneration: Long = 0L
     private var ancSettleRunnable: Runnable? = null
@@ -651,15 +652,16 @@ class BleBudsRepository(
     private fun sendCommand(
         command: ProtocolCommand,
         onSuccess: (() -> Unit)? = null,
-        onFailure: (() -> Unit)? = null,
+        onFailure: ((CommandFailure) -> Boolean)? = null,
         silent: Boolean = false,
         probeDialect: Boolean = false,
         ancVerifyGeneration: Long? = null,
+        ancSetGeneration: Long? = null,
     ): Boolean {
         if (closed) return false
         if (controlChannel == ControlChannel.NONE) {
             if (!silent) _messages.tryEmit(R.string.msg_failed)
-            onFailure?.invoke()
+            onFailure?.invoke(CommandFailure.NO_CHANNEL)
             return false
         }
         if (!silent) dropQueuedIntrospection()
@@ -671,6 +673,7 @@ class BleBudsRepository(
                 silent = silent,
                 probeDialect = probeDialect,
                 ancVerifyGeneration = ancVerifyGeneration,
+                ancSetGeneration = ancSetGeneration,
             )
         )
         if (pendingCommand == null) sendNextCommand()
@@ -746,8 +749,8 @@ class BleBudsRepository(
         }
 
         if (!command.silent) {
-            command.onFailure?.invoke()
-            _messages.tryEmit(R.string.msg_failed)
+            val handled = command.onFailure?.invoke(CommandFailure.TIMEOUT) ?: false
+            if (!handled) _messages.tryEmit(R.string.msg_failed)
         }
         sendNextCommand()
     }
@@ -763,12 +766,18 @@ class BleBudsRepository(
         DiagLog.d(TAG, "RX ch=$controlChannel ${data.size}B ${data.hex()}")
         if (closed) return
         assembler.feed(data) { frame ->
+            if (frame.dialect != dialect) {
+                if (receivedFrameCount == 0) {
+                    dialect = frame.dialect
+                    DiagLog.i(TAG, "detected frame dialect ${frame.dialect}")
+                } else {
+                    // 首帧确定方言后锁定，避免 OPO 大 JSON 被误拆成 TL 包后把后续所有命令带偏。
+                    DiagLog.w(TAG, "ignore frame dialect=${frame.dialect}; locked $dialect")
+                    return@feed
+                }
+            }
             receivedFrameCount++
             onGenericGattProbeFrame()
-            if (frame.dialect != dialect) {
-                dialect = frame.dialect
-                DiagLog.i(TAG, "detected frame dialect ${frame.dialect}")
-            }
             handleFrame(frame)
         }
     }
@@ -808,8 +817,8 @@ class BleBudsRepository(
                     pendingCommand = null
                     pendingRequestSeq = -1
                     cancelPendingTimeout()
-                    pending.onFailure?.invoke()
-                    if (!pending.silent) {
+                    val handled = pending.onFailure?.invoke(CommandFailure.REJECTED) ?: false
+                    if (!pending.silent && !handled) {
                         val messageRes = if (
                             frame.command == OpoCommand.ANC_CONFIG_ACK && status == 0x0E
                         ) {
@@ -947,16 +956,31 @@ class BleBudsRepository(
             applyAncSnapshot(incoming, levelReported = event.level != null)
             ancConfirmed = incoming
             ancConfirmedGeneration = maxOf(ancConfirmedGeneration, ancGeneration)
+            confirmPendingAncSet(ancGeneration)
             return
         }
 
         if (authoritative && target != null) {
+            val generation = verifyGeneration ?: ancGeneration
+            val matches = target.mode == event.mode &&
+                (event.mode != AncMode.NoiseCancellation ||
+                    event.level == null ||
+                    event.level == target.level)
+            val failureCheck = ancFailureVerifyGeneration == generation
             DiagLog.i(
                 TAG,
                 "ANC verification gen=$verifyGeneration " +
                     "target=$target actual=${event.mode}/${event.level}",
             )
             clearAncTarget()
+            applyAncSnapshot(incoming, levelReported = event.level != null)
+            ancConfirmed = incoming
+            ancConfirmedGeneration = maxOf(ancConfirmedGeneration, generation)
+            if (failureCheck && !matches) {
+                DiagLog.w(TAG, "ANC failure verification mismatch, rollback to actual=$incoming")
+                _messages.tryEmit(R.string.msg_failed)
+            }
+            return
         }
         applyAncSnapshot(incoming, levelReported = event.level != null)
         ancConfirmed = incoming
@@ -978,6 +1002,7 @@ class BleBudsRepository(
             updateState { copy(capabilities = capabilities.copy(ancLevel = true)) }
             ancConfirmed = (ancConfirmed ?: currentAncSnapshot()).copy(level = level)
             ancConfirmedGeneration = maxOf(ancConfirmedGeneration, ancGeneration)
+            confirmPendingAncSet(ancGeneration)
             return
         }
         val current = currentAncSnapshot()
@@ -1017,6 +1042,7 @@ class BleBudsRepository(
         cancelAncTimers()
         ancGeneration += 1
         ancTarget = target
+        ancFailureVerifyGeneration = -1L
         applyAncSnapshot(target, levelReported = false)
         DiagLog.d(
             TAG,
@@ -1039,10 +1065,37 @@ class BleBudsRepository(
         scheduleAncSettle(generation)
     }
 
-    private fun onAncSetFailure(generation: Long) {
+    /**
+     * 设备可能不回写 ACK，只主动推送新状态；收到与目标一致的状态推送就视为写入成功，
+     * 停止等待 ACK，避免命令超时后误报“操作失败”并把 UI 回滚。
+     */
+    private fun confirmPendingAncSet(generation: Long) {
+        val pending = pendingCommand ?: return
+        if (pending.ancSetGeneration != generation) return
+        DiagLog.i(TAG, "ANC state event matches target before ACK; complete pending set command")
+        cancelPendingTimeout()
+        pendingCommand = null
+        pendingRequestSeq = -1
+        sendNextCommand()
+        scheduleAncSettle(generation)
+    }
+
+    /** @return true 表示失败已处理（已被新状态取代/设备状态已确认/正在查询实际状态），不再弹通用“操作失败”。 */
+    private fun onAncSetFailure(generation: Long, reason: CommandFailure): Boolean {
         if (generation != ancGeneration) {
             DiagLog.d(TAG, "ignore failure for superseded ANC command gen=$generation")
-            return
+            return true
+        }
+        val target = ancTarget
+        if (target != null && ancConfirmed == target) {
+            DiagLog.i(TAG, "ANC set failed after state already reported target; treat as success")
+            scheduleAncSettle(generation)
+            return true
+        }
+        if (reason == CommandFailure.TIMEOUT && target != null && controlChannel != ControlChannel.NONE) {
+            DiagLog.w(TAG, "ANC set timed out, verify actual state before rollback")
+            startAncFailureVerification(generation, target)
+            return true
         }
         val rollback = ancConfirmed ?: currentAncSnapshot()
         DiagLog.w(TAG, "ANC set failed, rollback to $rollback")
@@ -1056,6 +1109,47 @@ class BleBudsRepository(
             sendCommand(protocol.ancModeRequest(), silent = true)
             if (_state.value.ancMode == AncMode.NoiseCancellation) {
                 sendCommand(protocol.ancLevelRequest(), silent = true)
+            }
+        }
+        return false
+    }
+
+    /**
+     * 等不到 ACK 时先静默查询实际状态：设备若已切换成功，则保持目标状态且不提示失败；
+     * 若实际状态与目标不一致，再用设备回报覆盖并提示“操作失败”。
+     */
+    private fun startAncFailureVerification(generation: Long, target: AncSnapshot) {
+        cancelAncTimers()
+        ancFailureVerifyGeneration = generation
+        val timeout = Runnable {
+            ancVerifyTimeoutRunnable = null
+            if (generation != ancGeneration || ancTarget == null || ancFailureVerifyGeneration != generation) {
+                return@Runnable
+            }
+            if (ancConfirmed == ancTarget) {
+                DiagLog.i(TAG, "ANC failure verification timeout but target already reported; treat as success")
+                clearAncTarget()
+                return@Runnable
+            }
+            DiagLog.w(TAG, "ANC failure verification timed out, rollback")
+            val rollback = ancConfirmed ?: currentAncSnapshot()
+            clearAncTarget()
+            applyAncSnapshot(rollback, levelReported = false)
+            ancConfirmed = rollback
+            ancConfirmedGeneration = maxOf(ancConfirmedGeneration, generation)
+            _messages.tryEmit(R.string.msg_failed)
+        }
+        ancVerifyTimeoutRunnable = timeout
+        handler.postDelayed(timeout, BleConstants.ANC_VERIFY_TIMEOUT_MS)
+        handler.post {
+            if (closed || generation != ancGeneration || ancTarget == null ||
+                ancFailureVerifyGeneration != generation || controlChannel == ControlChannel.NONE
+            ) {
+                return@post
+            }
+            sendCommand(protocol.ancModeRequest(), silent = true, ancVerifyGeneration = generation)
+            if (target.mode == AncMode.NoiseCancellation) {
+                sendCommand(protocol.ancLevelRequest(), silent = true, ancVerifyGeneration = generation)
             }
         }
     }
@@ -1095,6 +1189,7 @@ class BleBudsRepository(
     private fun clearAncTarget() {
         cancelAncTimers()
         ancTarget = null
+        ancFailureVerifyGeneration = -1L
         ancGeneration += 1
     }
 
@@ -1108,6 +1203,7 @@ class BleBudsRepository(
     private fun resetAncTracking() {
         cancelAncTimers()
         ancTarget = null
+        ancFailureVerifyGeneration = -1L
         ancConfirmed = null
         ancConfirmedGeneration = 0L
         ancGeneration += 1
@@ -1176,7 +1272,8 @@ class BleBudsRepository(
         sendCommand(
             protocol.ancSet(target.mode, target.level),
             onSuccess = { onAncSetAck(generation, target) },
-            onFailure = { onAncSetFailure(generation) },
+            onFailure = { reason -> onAncSetFailure(generation, reason) },
+            ancSetGeneration = generation,
         )
     }
 
@@ -1188,7 +1285,8 @@ class BleBudsRepository(
             sendCommand(
                 protocol.ancSet(target.mode, target.level),
                 onSuccess = { onAncSetAck(generation, target) },
-                onFailure = { onAncSetFailure(generation) },
+                onFailure = { reason -> onAncSetFailure(generation, reason) },
+                ancSetGeneration = generation,
             )
         } else {
             // 未开启降噪时耳机不接受等级设置：只记录本地状态，开启降噪时随模式一起下发。
@@ -1248,10 +1346,11 @@ class BleBudsRepository(
                 handler.removeCallbacks(findBudsTimeoutRunnable)
                 handler.postDelayed(findBudsTimeoutRunnable, FIND_BUDS_TIMEOUT_MS)
             },
-            onFailure = {
-                if (gen != findBudsGeneration) return@sendCommand
+            onFailure = { _ ->
+                if (gen != findBudsGeneration) return@sendCommand false
                 findBudsInFlight = false
                 updateState { copy(findingBuds = false) }
+                false
             },
         )
     }
@@ -1276,9 +1375,10 @@ class BleBudsRepository(
                 updateState { copy(findingBuds = false) }
                 _messages.tryEmit(R.string.msg_find_stopped)
             },
-            onFailure = {
+            onFailure = { _ ->
                 // 停止失败/超时保留 findingBuds 状态，让用户可再次点击停止。
                 DiagLog.w(TAG, "stopFindBuds failed, keeping findingBuds state")
+                false
             },
         )
     }
@@ -1383,17 +1483,24 @@ class BleBudsRepository(
     private data class PendingCommand(
         val protocolCommand: ProtocolCommand,
         val onSuccess: (() -> Unit)? = null,
-        val onFailure: (() -> Unit)? = null,
+        val onFailure: ((CommandFailure) -> Boolean)? = null,
         val silent: Boolean = false,
         val retries: Int = 0,
         val probeDialect: Boolean = false,
         val ancVerifyGeneration: Long? = null,
+        val ancSetGeneration: Long? = null,
     )
 
     private enum class ControlChannel {
         NONE,
         BLE_GATT,
         RFCOMM,
+    }
+
+    private enum class CommandFailure {
+        TIMEOUT,
+        REJECTED,
+        NO_CHANNEL,
     }
 
     private companion object {

@@ -115,6 +115,18 @@
     <string name="about_export_log_failed">日志导出失败</string>
     <string name="about_privacy_entry">隐私政策</string>
     <string name="about_privacy_entry_desc">数据与权限说明</string>
+    <string name="about_support_entry">支持开发</string>
+    <string name="about_support_entry_desc">请作者喝杯咖啡</string>
+
+    <!-- 支持开发 -->
+    <string name="support_title">支持开发</string>
+    <string name="support_intro">这个应用开发耗费了我很多时间和精力，愿意的话可以扫码请我喝杯咖啡，十分感谢！</string>
+    <string name="support_alipay">支付宝</string>
+    <string name="support_alipay_hint">打开支付宝扫一扫</string>
+    <string name="support_alipay_qr_desc">支付宝收款二维码</string>
+    <string name="support_wechat">微信赞赏码</string>
+    <string name="support_wechat_hint">打开微信扫一扫</string>
+    <string name="support_wechat_qr_desc">微信赞赏二维码</string>
 
     <!-- 提示消息 -->
     <string name="msg_connected">已连接</string>

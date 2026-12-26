@@ -56,18 +56,22 @@ internal class FrameEncoder {
 
     /** 供协议层构造探测帧时使用。 */
     fun encodeOpo(command: Int, payload: ByteArray = EMPTY): ByteArray {
-        // 帧：AA LL 00 00 CC CC SS PP PP payload；LL = 整帧长度 - 2 = 7 + payload.size
-        val frame = ByteArray(OPO_HEADER_SIZE + payload.size)
+        // 帧：AA <TotalLen LEB128> 00 00 CC CC SS PP PP payload；
+        // TotalLen 计自身之后的全部字节，整包 = 7 + payload.size；超过 127 时用多字节 LEB128。
+        val totalLen = 7 + payload.size
+        val lengthBytes = encodeLeb128(totalLen)
+        val frame = ByteArray(1 + lengthBytes.size + totalLen)
         frame[0] = OPO_PREAMBLE
-        frame[1] = (frame.size - 2).toByte()
-        frame[2] = 0
-        frame[3] = 0
-        frame[4] = (command and 0xFF).toByte()
-        frame[5] = ((command ushr 8) and 0xFF).toByte()
-        frame[6] = nextSeq()
-        frame[7] = (payload.size and 0xFF).toByte()
-        frame[8] = ((payload.size ushr 8) and 0xFF).toByte()
-        payload.copyInto(frame, OPO_HEADER_SIZE)
+        lengthBytes.copyInto(frame, 1)
+        val base = 1 + lengthBytes.size
+        frame[base] = 0 // Slice: 整包
+        frame[base + 1] = 0
+        frame[base + 2] = (command and 0xFF).toByte()
+        frame[base + 3] = ((command ushr 8) and 0xFF).toByte()
+        frame[base + 4] = nextSeq()
+        frame[base + 5] = (payload.size and 0xFF).toByte()
+        frame[base + 6] = ((payload.size ushr 8) and 0xFF).toByte()
+        payload.copyInto(frame, base + 7)
         return frame
     }
 
@@ -91,6 +95,20 @@ internal class FrameEncoder {
         val OPO_PREAMBLE: Byte = 0xAA.toByte()
         const val OPO_HEADER_SIZE: Int = 9
         const val TL_HEADER_SIZE: Int = 5
+        const val MAX_FRAME_LEN: Int = 4096
+
+        /** OPO 的 TotalLen 为无符号 LEB128（1–3 字节，低位在前，bit7 表示还有后续字节）。 */
+        fun encodeLeb128(value: Int): ByteArray {
+            var remaining = value
+            val out = ArrayList<Byte>(3)
+            do {
+                var byte = remaining and 0x7F
+                remaining = remaining ushr 7
+                if (remaining != 0) byte = byte or 0x80
+                out.add(byte.toByte())
+            } while (remaining != 0)
+            return out.toByteArray()
+        }
 
         /** TL 帧首字节允许的命令高位（0x01..0x05 / 0x0F 及其响应变体）。 */
         private val TL_FIRST_BYTES: Set<Int> = buildSet {
@@ -105,16 +123,24 @@ internal class FrameEncoder {
 }
 
 /**
- * 流式帧组装器：自动识别 OPO / TL 方言，处理粘包与半包。
+ * 流式帧组装器：自动识别 OPO / TL 方言，处理粘包、半包与 OPO 长帧。
+ *
+ * OPO 帧格式：`AA <TotalLen LEB128> <Slice> 00 [<Fsn>] <Cmd LE> <Seq> <PayLen LE> <Payload>`。
+ * TotalLen 超过 127 时占 2–3 字节（如 Air5 Pro 的 JSON 状态帧会到 165/429 字节）；
+ * 大包可能拆分片（Slice 1/2/3，带 Fsn），需要按序拼接后解析。
  *
  * 只在仓库的单线程 Handler 上调用，无需额外同步。
  */
 internal class FrameAssembler {
 
     private var buffer: ByteArray = ByteArray(0)
+    private var sliceData: ByteArray = ByteArray(0)
+    private var sliceActive: Boolean = false
 
     fun reset() {
         buffer = ByteArray(0)
+        sliceData = ByteArray(0)
+        sliceActive = false
     }
 
     fun feed(chunk: ByteArray, onFrame: (ProtocolFrame) -> Unit) {
@@ -127,24 +153,90 @@ internal class FrameAssembler {
         loop@ while (start < merged.size) {
             val first = merged[start].toInt() and 0xFF
             if (first == (FrameEncoder.OPO_PREAMBLE.toInt() and 0xFF)) {
-                if (merged.size - start < 2) break@loop
-                val total = (merged[start + 1].toInt() and 0xFF) + 2
-                if (total < FrameEncoder.OPO_HEADER_SIZE) {
+                val length = readLeb128(merged, start + 1)
+                if (!length.complete) break@loop
+                if (!length.valid || length.value < 2 || length.value > FrameEncoder.MAX_FRAME_LEN) {
                     start++
                     continue@loop
                 }
+                val total = 1 + length.size + length.value
                 if (merged.size - start < total) break@loop
-                val frame = parseOpo(merged, start)
-                if (frame == null) {
-                    start++
-                    continue@loop
+                val header = start + 1 + length.size
+                val slice = merged[header].toInt() and 0xFF
+                when (slice and 0x07) {
+                    0 -> {
+                        // 整包：Slice, 00, Cmd(2), Seq(1), PayLen(2), Payload。
+                        if (length.value < 7) {
+                            start++
+                            continue@loop
+                        }
+                        val payloadLength = (merged[header + 5].toInt() and 0xFF) or
+                            ((merged[header + 6].toInt() and 0xFF) shl 8)
+                        val payloadStart = header + 7
+                        val available = start + total - payloadStart
+                        if (available < 0) {
+                            start++
+                            continue@loop
+                        }
+                        val command = (merged[header + 2].toInt() and 0xFF) or
+                            ((merged[header + 3].toInt() and 0xFF) shl 8)
+                        onFrame(
+                            ProtocolFrame(
+                                command = command,
+                                seq = merged[header + 4].toInt() and 0xFF,
+                                payload = merged.copyOfRange(
+                                    payloadStart,
+                                    payloadStart + minOf(payloadLength, available),
+                                ),
+                                dialect = FrameDialect.OPO,
+                            )
+                        )
+                        sliceActive = false
+                        sliceData = ByteArray(0)
+                    }
+
+                    else -> {
+                        // 分片：Slice, 00, Fsn, data；末片拼完后按 Cmd(2)+Seq(1)+PayLen(2)+Payload 解析。
+                        if (length.value < 4) {
+                            start++
+                            continue@loop
+                        }
+                        val dataStart = header + 3
+                        val dataEnd = start + total
+                        if (dataEnd < dataStart) {
+                            start++
+                            continue@loop
+                        }
+                        val data = merged.copyOfRange(dataStart, dataEnd)
+                        when (slice and 0x07) {
+                            1 -> {
+                                sliceData = data
+                                sliceActive = true
+                            }
+
+                            2 -> if (sliceActive) {
+                                sliceData += data
+                            }
+
+                            3 -> {
+                                if (sliceActive) {
+                                    parseSlicedMessage(sliceData + data)?.let(onFrame)
+                                }
+                                sliceActive = false
+                                sliceData = ByteArray(0)
+                            }
+                        }
+                    }
                 }
-                onFrame(frame)
                 start += total
             } else if (FrameEncoder.looksLikeTlHeader(first)) {
                 if (merged.size - start < FrameEncoder.TL_HEADER_SIZE) break@loop
                 val payloadLength = ((merged[start + 3].toInt() and 0xFF) shl 8) or
                     (merged[start + 4].toInt() and 0xFF)
+                if (payloadLength > FrameEncoder.MAX_FRAME_LEN) {
+                    start++
+                    continue@loop
+                }
                 val total = FrameEncoder.TL_HEADER_SIZE + payloadLength
                 if (merged.size - start < total) break@loop
                 val command = ((merged[start].toInt() and 0xFF) shl 8) or
@@ -173,18 +265,41 @@ internal class FrameAssembler {
         }
     }
 
-    private fun parseOpo(source: ByteArray, offset: Int): ProtocolFrame? {
-        val payloadLength = (source[offset + 7].toInt() and 0xFF) or
-            ((source[offset + 8].toInt() and 0xFF) shl 8)
-        val payloadStart = offset + FrameEncoder.OPO_HEADER_SIZE
-        if (payloadStart + payloadLength > source.size) return null
-        val command = (source[offset + 4].toInt() and 0xFF) or
-            ((source[offset + 5].toInt() and 0xFF) shl 8)
+    private fun parseSlicedMessage(message: ByteArray): ProtocolFrame? {
+        if (message.size < 5) return null
+        val payloadLength = (message[3].toInt() and 0xFF) or
+            ((message[4].toInt() and 0xFF) shl 8)
+        val available = message.size - 5
+        val command = (message[0].toInt() and 0xFF) or
+            ((message[1].toInt() and 0xFF) shl 8)
         return ProtocolFrame(
             command = command,
-            seq = source[offset + 6].toInt() and 0xFF,
-            payload = source.copyOfRange(payloadStart, payloadStart + payloadLength),
+            seq = message[2].toInt() and 0xFF,
+            payload = message.copyOfRange(5, 5 + minOf(payloadLength, available)),
             dialect = FrameDialect.OPO,
         )
+    }
+
+    private data class Leb128(
+        val value: Int,
+        val size: Int,
+        val complete: Boolean,
+        val valid: Boolean,
+    )
+
+    private fun readLeb128(source: ByteArray, offset: Int): Leb128 {
+        var value = 0
+        var shift = 0
+        for (index in 0 until 3) {
+            val position = offset + index
+            if (position >= source.size) return Leb128(0, index, complete = false, valid = true)
+            val byte = source[position].toInt() and 0xFF
+            value = value or ((byte and 0x7F) shl shift)
+            if ((byte and 0x80) == 0) {
+                return Leb128(value, index + 1, complete = true, valid = value <= FrameEncoder.MAX_FRAME_LEN)
+            }
+            shift += 7
+        }
+        return Leb128(0, 3, complete = true, valid = false)
     }
 }

@@ -158,10 +158,10 @@ internal enum class DeviceProfile {
         }
 
         // Air5 Pro 独立上报表。日志实测 Off=0x0008、ANC 父节点/等级=0x0020；
-        // 通透按同族协议为 0x0100（语音增强 0x0200），未继承 Free4 的兼容别名。
+        // 兼容部分固件直接回报写入位（Off 0x0001 / 通透 0x0004）以及通透 0x0100/0x0200。
         ENCO_AIR5_PRO -> when (value) {
-            0x0008 -> AncMode.Off to null
-            0x0100, 0x0200 -> AncMode.Transparency to null
+            0x0001, 0x0008 -> AncMode.Off to null
+            0x0004, 0x0100, 0x0200 -> AncMode.Transparency to null
             0x0002 -> AncMode.NoiseCancellation to null
             0x0010 -> AncMode.NoiseCancellation to AncLevel.Deep
             0x0020 -> AncMode.NoiseCancellation to AncLevel.Medium

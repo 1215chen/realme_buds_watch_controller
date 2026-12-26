@@ -73,7 +73,8 @@ UI/ViewModel ──(public methods)──> HandlerThread "budswear-ble" ──> 
   - 厂商数据 ASCII 包含上述品牌片段。
 - 去重：按 MAC 地址存 `LinkedHashMap`，同名同 RSSI 不重复发射；列表按「真我系优先 + RSSI 降序」排序。
 - 15 秒自动停止（`SCAN_TIMEOUT_MS`），超时 emit `R.string.msg_scan_finished`。
-- 权限缺失（`BLUETOOTH_SCAN`）、蓝牙关闭、`startScan` 失败时安全返回 false，仓库 emit `R.string.msg_bt_not_ready`，不崩溃。
+- 权限缺失（`BLUETOOTH_SCAN`；Android 11 及以下为定位权限）、蓝牙关闭、`startScan` 失败时安全返回 false，仓库 emit `R.string.msg_bt_not_ready`，不崩溃。
+- 扫描页只申请 `BLUETOOTH_SCAN`；扫描结果点击连接时才申请 `BLUETOOTH_CONNECT`。仅扫描权限下设备名取广播名，无广播名时用厂商广播/地址兜底，不因缺少 `CONNECT` 直接丢弃结果。
 
 ---
 
@@ -236,8 +237,9 @@ CC CC | SS | LL LL | payload
 
 ## 8. 权限与边界
 
-- 必需权限：`BLUETOOTH_SCAN`、`BLUETOOTH_CONNECT`（manifest 已声明）。
+- 必需权限：`BLUETOOTH_SCAN`、`BLUETOOTH_CONNECT`（manifest 已声明）；Android 12+ 分开申请：扫描只要 `SCAN`，点击设备连接时再只要 `CONNECT`。
 - 权限缺失/蓝牙关闭：扫描返回 false、连接直接 emit `msg_bt_not_ready`，不做任何 BLE 调用。
+- 权限结果以 launcher 返回值为准并重新查询；重扫、`ON_RESUME` 重新校验；`startScan` 由扫描页统一 `LaunchedEffect` 触发，避免回调重复启动；蓝牙关闭停止扫描、打开后自动重扫。
 - 所有系统回调包 try/catch（`SecurityException`、`IOException`、`IllegalArgumentException`），异常只记录日志，不向上抛。
 - `close()` 幂等；扫描回调、GATT 回调、RFCOMM 线程均在关闭后停止回调。
 

@@ -78,9 +78,12 @@ data class BudsState(
     val inEarDetection: Boolean = true,
     val capabilities: DeviceCapabilities = DeviceCapabilities(),
     val isRealme: Boolean = false,
+    val controlReady: Boolean = false,
+    val findingBuds: Boolean = false,
     val demo: Boolean = false,
 ) {
     val connected: Boolean get() = connection == ConnectionState.Connected
+    val canControl: Boolean get() = (connected && controlReady) || demo
 
     /** 取某只耳朵某个手势的动作。 */
     fun gesture(side: EarSide, type: GestureType): GestureAction =

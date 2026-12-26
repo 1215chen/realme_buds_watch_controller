@@ -3,6 +3,7 @@ package com.cyhao.realmebuds.ui.screens
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +47,10 @@ fun GesturesScreen(vm: BudsViewModel, navController: NavHostController) {
     val listState = rememberScalingLazyListState()
     CrownScrollEffect(listState)
     var editing by remember { mutableStateOf<GestureEditTarget?>(null) }
-    val canControl = state.connected || state.demo
+    val canControl = state.canControl
+    LaunchedEffect(canControl) {
+        if (!canControl) editing = null
+    }
 
     ScreenScaffold(scrollState = listState) { padding ->
         ScalingLazyColumn(state = listState, contentPadding = padding) {
@@ -116,6 +120,7 @@ fun GesturesScreen(vm: BudsViewModel, navController: NavHostController) {
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
+                        enabled = canControl,
                     ) {
                         Text(
                             text = stringResource(action.labelRes),

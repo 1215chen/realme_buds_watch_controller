@@ -7,7 +7,8 @@ import com.cyhao.realmebuds.data.AncMode
  * 同族 OPO 协议的机型差异。
  *
  * 协议引擎保持通用，只有各型号的位值/传输差异放在这里。
- * 目前包含 realme 默认、Enco Air4（PID 069010）、Enco Free4 与 OnePlus Buds 4。
+ * 目前包含 realme 默认、Enco Air4（PID 069010）、Enco Free4、OnePlus Buds 4、Enco Air5 Pro，
+ * 以及给未识别 OPPO/OnePlus/Enco 型号用的现代 HeyMelody 兜底表。
  * 每个型号各自维护 ANC 写入/上报表；即使当前数值相同也不共用分支，便于独立验证和调整。
  */
 internal enum class DeviceProfile {
@@ -15,12 +16,14 @@ internal enum class DeviceProfile {
     ENCO_AIR4,
     ENCO_FREE4,
     ONEPLUS_BUDS4,
+    ENCO_AIR5_PRO,
+    HEYMELODY,
     ;
 
     /** 是否只接受结构化的 ANC 事件（拒绝旧式兜底字节与未知类型）。 */
     internal val strictAncEvents: Boolean
         get() = when (this) {
-            ENCO_FREE4, ONEPLUS_BUDS4 -> true
+            ENCO_FREE4, ONEPLUS_BUDS4, ENCO_AIR5_PRO, HEYMELODY -> true
             REALME, ENCO_AIR4 -> false
         }
 
@@ -67,6 +70,33 @@ internal enum class DeviceProfile {
         // Off 写 0x01（上报 0x0008）；Transparency 写 0x04（上报 0x0100）；
         // 旧版按 realme 发 0x02 时，OnePlus 实际进入降噪并回报 0x0080。
         ONEPLUS_BUDS4 -> when (mode) {
+            AncMode.Off -> 0x01
+            AncMode.Transparency -> 0x04
+            AncMode.NoiseCancellation -> when (level) {
+                AncLevel.Smart -> 0x80
+                AncLevel.Deep -> 0x10
+                AncLevel.Medium -> 0x20
+                AncLevel.Light -> 0x40
+            }
+        }
+
+        // OPPO Enco Air5 Pro（PID 06C410）独立表。1.2.2 诊断日志实测：
+        // 旧 realme 通透 0x02 被耳机当成降噪（回报 0x0020），关闭 0x01 回报 0x0008；
+        // 型号树与同族 HeyMelody 表一致，通透应写 0x04，等级写 0x10/0x20/0x40/0x80。
+        ENCO_AIR5_PRO -> when (mode) {
+            AncMode.Off -> 0x01
+            AncMode.Transparency -> 0x04
+            AncMode.NoiseCancellation -> when (level) {
+                AncLevel.Smart -> 0x80
+                AncLevel.Deep -> 0x10
+                AncLevel.Medium -> 0x20
+                AncLevel.Light -> 0x40
+            }
+        }
+
+        // 未识别的 OPPO / OnePlus / Enco 不再落到 legacy REALME 表；先按现代 HeyMelody 表兜底。
+        // 真正的陌生品牌/无法判断的型号仍由 fromDeviceName 落回 REALME。
+        HEYMELODY -> when (mode) {
             AncMode.Off -> 0x01
             AncMode.Transparency -> 0x04
             AncMode.NoiseCancellation -> when (level) {
@@ -126,6 +156,31 @@ internal enum class DeviceProfile {
             0x0080, 0x0800 -> AncMode.NoiseCancellation to AncLevel.Smart
             else -> null
         }
+
+        // Air5 Pro 独立上报表。日志实测 Off=0x0008、ANC 父节点/等级=0x0020；
+        // 通透按同族协议为 0x0100（语音增强 0x0200），未继承 Free4 的兼容别名。
+        ENCO_AIR5_PRO -> when (value) {
+            0x0008 -> AncMode.Off to null
+            0x0100, 0x0200 -> AncMode.Transparency to null
+            0x0002 -> AncMode.NoiseCancellation to null
+            0x0010 -> AncMode.NoiseCancellation to AncLevel.Deep
+            0x0020 -> AncMode.NoiseCancellation to AncLevel.Medium
+            0x0040 -> AncMode.NoiseCancellation to AncLevel.Light
+            0x0080 -> AncMode.NoiseCancellation to AncLevel.Smart
+            else -> null
+        }
+
+        // 兜底表按现代 HeyMelody 常见上报位解析；兼容 Free4 的 Off/Transparency 别名。
+        HEYMELODY -> when (value) {
+            0x0001, 0x0008 -> AncMode.Off to null
+            0x0004, 0x0100, 0x0200 -> AncMode.Transparency to null
+            0x0002 -> AncMode.NoiseCancellation to null
+            0x0010 -> AncMode.NoiseCancellation to AncLevel.Deep
+            0x0020 -> AncMode.NoiseCancellation to AncLevel.Medium
+            0x0040 -> AncMode.NoiseCancellation to AncLevel.Light
+            0x0080, 0x0800 -> AncMode.NoiseCancellation to AncLevel.Smart
+            else -> null
+        }
     }
 
     /**
@@ -147,6 +202,8 @@ internal enum class DeviceProfile {
 
         ENCO_FREE4 -> buds4Level(value)
         ONEPLUS_BUDS4 -> buds4Level(value)
+        ENCO_AIR5_PRO -> buds4Level(value)
+        HEYMELODY -> buds4Level(value)
     }
 
     private fun buds4Level(value: Int): AncLevel? {
@@ -163,18 +220,26 @@ internal enum class DeviceProfile {
     companion object {
         /**
          * 在拿到协议 PID 之前，先用蓝牙名做保守匹配。
-         * 只匹配标准版 Enco Air4，不把 Air4 Pro/i/s 等不同 ANC 位的型号套进来。
+         * 已识别型号各自独立；未识别的 OPPO/OnePlus/Enco 走现代 HeyMelody 兜底，
+         * realme 与无法判断品牌的型号保留 REALME 旧表。
          */
         fun fromDeviceName(name: String): DeviceProfile {
             val compact = name.lowercase().replace(" ", "").replace("-", "")
-            // 独立匹配，避免 Free4 / OnePlus Buds 4 互相套用。
+            // 独立匹配，避免 Free4 / OnePlus Buds 4 / Air5 Pro 互相套用。
+            // 注意 realme Buds Air 5 Pro 也含 "air5pro"，所以只匹配 Enco 的完整片段。
+            if (compact.contains("encoair5pro")) return ENCO_AIR5_PRO
             if (compact.contains("free4")) return ENCO_FREE4
             if (compact.contains("buds4")) return ONEPLUS_BUDS4
-            val isAir4 = compact.contains("encoair4") &&
-                !compact.contains("pro") &&
-                !compact.contains("air4i") &&
-                !compact.contains("air4s")
-            return if (isAir4) ENCO_AIR4 else REALME
+            // Air4s / Air4i 与标准 Air4 同属旧位表（Air4i 无 ANC，映射无副作用）；
+            // 仅 Air4 Pro 使用现代表，不能套 Air4 profile。
+            val isAir4 = compact.contains("encoair4") && !compact.contains("pro")
+            if (isAir4) return ENCO_AIR4
+            if (compact.contains("realme")) return REALME
+            // 未识别的 OPPO / OnePlus / Enco：不再默认套 legacy REALME，先按现代 HeyMelody 表兜底。
+            if (compact.contains("oppo") || compact.contains("oneplus") || compact.contains("enco")) {
+                return HEYMELODY
+            }
+            return REALME
         }
     }
 }

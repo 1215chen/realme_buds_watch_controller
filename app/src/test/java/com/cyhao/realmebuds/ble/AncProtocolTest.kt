@@ -190,6 +190,91 @@ class AncProtocolTest {
     }
 
     @Test
+    fun air5ProHasAnIndependentAncProfileFromObservedFrames() {
+        assertEquals(DeviceProfile.ENCO_AIR5_PRO, DeviceProfile.fromDeviceName("OPPO Enco Air5 Pro"))
+        assertEquals(DeviceProfile.ENCO_AIR5_PRO, DeviceProfile.fromDeviceName("Enco Air5 Pro"))
+        assertEquals(DeviceProfile.HEYMELODY, DeviceProfile.fromDeviceName("OPPO Enco Air5"))
+        // realme 也有 Air 5 Pro，不能被 OPPO Enco Air5 Pro 的匹配误伤。
+        assertEquals(DeviceProfile.REALME, DeviceProfile.fromDeviceName("realme Buds Air 5 Pro"))
+
+        assertEquals(0x01, DeviceProfile.ENCO_AIR5_PRO.ancSetValue(AncMode.Off, AncLevel.Smart))
+        assertEquals(0x04, DeviceProfile.ENCO_AIR5_PRO.ancSetValue(AncMode.Transparency, AncLevel.Smart))
+        assertEquals(0x10, DeviceProfile.ENCO_AIR5_PRO.ancSetValue(AncMode.NoiseCancellation, AncLevel.Deep))
+        assertEquals(0x20, DeviceProfile.ENCO_AIR5_PRO.ancSetValue(AncMode.NoiseCancellation, AncLevel.Medium))
+        assertEquals(0x40, DeviceProfile.ENCO_AIR5_PRO.ancSetValue(AncMode.NoiseCancellation, AncLevel.Light))
+        assertEquals(0x80, DeviceProfile.ENCO_AIR5_PRO.ancSetValue(AncMode.NoiseCancellation, AncLevel.Smart))
+
+        // 日志 17:50:38.640 raw payload=0001012000：旧 realme 透通命令实际回报的 ANC Medium。
+        val medium = event(
+            DeviceProfile.ENCO_AIR5_PRO,
+            OpoCommand.ANC_CONFIG_RET,
+            bytes(0x00, 0x01, 0x01, 0x20, 0x00),
+        )
+        assertEquals(AncMode.NoiseCancellation, medium.mode)
+        assertEquals(AncLevel.Medium, medium.level)
+
+        // 日志 17:50:48.730 订阅 payload=0301010800：关闭。
+        val off = event(
+            DeviceProfile.ENCO_AIR5_PRO,
+            OpoCommand.SUBSCRIPTION_RET,
+            bytes(0x03, 0x01, 0x01, 0x08, 0x00),
+        )
+        assertEquals(AncMode.Off, off.mode)
+
+        val transparency = event(
+            DeviceProfile.ENCO_AIR5_PRO,
+            OpoCommand.ANC_CONFIG_RET,
+            bytes(0x00, 0x01, 0x01, 0x00, 0x01),
+        )
+        assertEquals(AncMode.Transparency, transparency.mode)
+
+        // 日志 17:50:38.693 payload=0004012000：等级上报只更新等级。
+        val levelEvents = parse(
+            DeviceProfile.ENCO_AIR5_PRO,
+            OpoCommand.ANC_CONFIG_RET,
+            bytes(0x00, 0x04, 0x01, 0x20, 0x00),
+        )
+        assertEquals(listOf(ProtocolEvent.AncLevelReport(AncLevel.Medium)), levelEvents)
+
+        // 回声/保持循环帧不当作模式；Air5 Pro 不沿用 Free4 的兼容别名。
+        assertTrue(
+            parse(
+                DeviceProfile.ENCO_AIR5_PRO,
+                OpoCommand.SUBSCRIPTION_RET,
+                bytes(0x03, 0x02, 0x01, 0x20, 0x00),
+            ).isEmpty()
+        )
+        assertNull(DeviceProfile.ENCO_AIR5_PRO.ancEvent(0x0001))
+        assertNull(DeviceProfile.ENCO_AIR5_PRO.ancEvent(0x0004))
+    }
+
+    @Test
+    fun unknownOppoOnePlusEncoFallsBackToModernTableInsteadOfLegacyRealme() {
+        assertEquals(DeviceProfile.HEYMELODY, DeviceProfile.fromDeviceName("OPPO Enco X3"))
+        assertEquals(DeviceProfile.HEYMELODY, DeviceProfile.fromDeviceName("OnePlus Buds Pro 4"))
+        assertEquals(DeviceProfile.HEYMELODY, DeviceProfile.fromDeviceName("OPPO Enco Air4 Pro"))
+        assertEquals(DeviceProfile.ENCO_AIR4, DeviceProfile.fromDeviceName("OPPO Enco Air4"))
+        assertEquals(DeviceProfile.ENCO_AIR4, DeviceProfile.fromDeviceName("OPPO Enco Air4s"))
+        assertEquals(DeviceProfile.REALME, DeviceProfile.fromDeviceName("realme Buds Air 8"))
+        assertEquals(DeviceProfile.REALME, DeviceProfile.fromDeviceName("Some Unknown Earbuds"))
+
+        assertEquals(0x04, DeviceProfile.HEYMELODY.ancSetValue(AncMode.Transparency, AncLevel.Smart))
+        val off = event(
+            DeviceProfile.HEYMELODY,
+            OpoCommand.SUBSCRIPTION_RET,
+            bytes(0x03, 0x01, 0x01, 0x08, 0x00),
+        )
+        assertEquals(AncMode.Off, off.mode)
+        val medium = event(
+            DeviceProfile.HEYMELODY,
+            OpoCommand.ANC_CONFIG_RET,
+            bytes(0x00, 0x01, 0x01, 0x20, 0x00),
+        )
+        assertEquals(AncMode.NoiseCancellation, medium.mode)
+        assertEquals(AncLevel.Medium, medium.level)
+    }
+
+    @Test
     fun realmeAndAir4BehaviorIsPreserved() {
         val realme = event(
             DeviceProfile.REALME,

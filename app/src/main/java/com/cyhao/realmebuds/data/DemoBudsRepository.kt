@@ -42,6 +42,7 @@ class DemoBudsRepository : BudsRepository {
             battery = BatteryInfo(left = 82, right = 78, case = 91),
             capabilities = demoCapabilities,
             isRealme = true,
+            controlReady = true,
             demo = true,
         )
     )
@@ -58,6 +59,7 @@ class DemoBudsRepository : BudsRepository {
 
     private var scanJob: Job? = null
     private var connectJob: Job? = null
+    private var findBudsJob: Job? = null
 
     override fun startScan() {
         if (_scanning.value) return
@@ -91,6 +93,8 @@ class DemoBudsRepository : BudsRepository {
                 name = device.name,
                 address = device.address,
                 isRealme = device.realme,
+                controlReady = false,
+                findingBuds = false,
                 demo = true,
             )
             delay(1200)
@@ -100,6 +104,7 @@ class DemoBudsRepository : BudsRepository {
                 firmware = if (device.realme) "1.2.3.4" else "—",
                 battery = BatteryInfo(left = 82, right = 78, case = 91),
                 capabilities = if (device.realme) demoCapabilities else DeviceCapabilities(),
+                controlReady = true,
             )
             _messages.emit(R.string.msg_connected)
         }
@@ -107,9 +112,13 @@ class DemoBudsRepository : BudsRepository {
 
     override fun disconnect() {
         connectJob?.cancel()
+        findBudsJob?.cancel()
+        findBudsJob = null
         _state.value = _state.value.copy(
             connection = ConnectionState.Disconnected,
             battery = BatteryInfo(),
+            controlReady = false,
+            findingBuds = false,
         )
         _messages.tryEmit(R.string.msg_disconnected)
     }
@@ -145,11 +154,22 @@ class DemoBudsRepository : BudsRepository {
     }
 
     override fun findBuds() {
+        findBudsJob?.cancel()
+        _state.value = _state.value.copy(findingBuds = true)
         _messages.tryEmit(R.string.msg_find_buds)
+        findBudsJob = scope.launch {
+            delay(DEMO_FIND_BUDS_TIMEOUT_MS)
+            stopFindBuds()
+        }
     }
 
     override fun stopFindBuds() {
-        _messages.tryEmit(R.string.msg_find_stopped)
+        findBudsJob?.cancel()
+        findBudsJob = null
+        if (_state.value.findingBuds) {
+            _state.value = _state.value.copy(findingBuds = false)
+            _messages.tryEmit(R.string.msg_find_stopped)
+        }
     }
 
     override fun factoryReset() {
@@ -173,6 +193,12 @@ class DemoBudsRepository : BudsRepository {
     }
 
     override fun close() {
+        findBudsJob?.cancel()
+        findBudsJob = null
         scope.cancel()
+    }
+
+    private companion object {
+        const val DEMO_FIND_BUDS_TIMEOUT_MS = 3_000L
     }
 }

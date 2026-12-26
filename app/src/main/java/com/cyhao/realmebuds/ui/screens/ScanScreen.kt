@@ -1,7 +1,11 @@
 package com.cyhao.realmebuds.ui.screens
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,8 +22,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,20 +55,28 @@ import com.cyhao.realmebuds.data.ScannedDevice
 import com.cyhao.realmebuds.ui.components.WearListButton
 import com.cyhao.realmebuds.ui.components.WearSectionHeader
 import com.cyhao.realmebuds.ui.components.CrownScrollEffect
+import kotlinx.coroutines.delay
 
-/** 按系统版本选择运行时权限：Android 12+ 蓝牙权限；Android 11 及以下为定位权限。 */
-private val BlePermissions: Array<String> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-    arrayOf(
-        Manifest.permission.BLUETOOTH_SCAN,
-        Manifest.permission.BLUETOOTH_CONNECT,
-    )
+/** 扫描只需要 BLUETOOTH_SCAN；连接权限在真正连接时再单独申请。 */
+private val ScanPermissions: Array<String> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    arrayOf(Manifest.permission.BLUETOOTH_SCAN)
 } else {
     arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
 }
 
-private fun hasBlePermissions(context: Context): Boolean = BlePermissions.all { permission ->
+private fun hasScanPermissions(context: Context): Boolean = ScanPermissions.all { permission ->
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 }
+
+private fun hasConnectPermission(context: Context): Boolean =
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        true
+    } else {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.BLUETOOTH_CONNECT,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
 
 /**
  * 扫描设备：进入即请求蓝牙权限并开始扫描，结果列表点击连接，连接成功后自动返回。
@@ -78,23 +92,46 @@ fun ScanScreen(vm: BudsViewModel, navController: NavHostController) {
     val listState = rememberScalingLazyListState()
     CrownScrollEffect(listState)
 
-    var hasPermission by remember { mutableStateOf(hasBlePermissions(context)) }
-    var permissionDenied by remember { mutableStateOf(false) }
+    var hasScanPermission by remember { mutableStateOf(hasScanPermissions(context)) }
+    var scanPermissionDenied by remember { mutableStateOf(false) }
+    var connectPermissionDenied by remember { mutableStateOf(false) }
+    var pendingConnectDevice by remember { mutableStateOf<ScannedDevice?>(null) }
     var connectingAddress by remember { mutableStateOf<String?>(null) }
+    var scanTrigger by remember { mutableIntStateOf(0) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
+    val scanPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
-        hasPermission = hasBlePermissions(context)
-        permissionDenied = !hasPermission
+    ) { result ->
+        val granted = ScanPermissions.all { result[it] == true } || hasScanPermissions(context)
+        hasScanPermission = granted
+        scanPermissionDenied = !granted
     }
 
-    // 首次进入：演示模式无需权限，直接开始扫描；否则请求权限后扫描
-    LaunchedEffect(demo, hasPermission) {
-        when {
-            demo -> vm.startScan()
-            hasPermission -> vm.startScan()
-            else -> permissionLauncher.launch(BlePermissions)
+    val connectPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { grantedResult ->
+        val granted = grantedResult || hasConnectPermission(context)
+        val pending = pendingConnectDevice
+        pendingConnectDevice = null
+        if (granted) {
+            connectPermissionDenied = false
+            if (pending != null) {
+                connectingAddress = pending.address
+                vm.stopScan()
+                vm.connect(pending)
+            }
+        } else {
+            connectingAddress = null
+            connectPermissionDenied = true
+        }
+    }
+
+    // 扫描只在这里触发：权限变化或 scanTrigger（重扫/蓝牙重新打开）各触发一次，避免回调重复启动。
+    LaunchedEffect(demo, hasScanPermission, scanTrigger) {
+        if (demo || hasScanPermission) {
+            vm.startScan()
+        } else {
+            scanPermissionLauncher.launch(ScanPermissions)
         }
     }
 
@@ -109,16 +146,42 @@ fun ScanScreen(vm: BudsViewModel, navController: NavHostController) {
         onDispose { view.keepScreenOn = false }
     }
 
-    // 从系统设置返回时刷新权限状态
+    // 从系统设置返回时刷新权限状态；首次/再次获得权限由上面的 LaunchedEffect 统一触发扫描。
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                hasPermission = hasBlePermissions(context)
+                val granted = hasScanPermissions(context)
+                hasScanPermission = granted
+                if (granted) {
+                    scanPermissionDenied = false
+                } else {
+                    vm.stopScan()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // 蓝牙开关监听：关闭时停止扫描，打开且已有扫描权限时自动重扫。
+    val currentHasScanPermission by rememberUpdatedState(hasScanPermission)
+    val currentDemo by rememberUpdatedState(demo)
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                when (intent?.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                    BluetoothAdapter.STATE_ON -> {
+                        if (currentDemo || currentHasScanPermission) scanTrigger++
+                    }
+
+                    BluetoothAdapter.STATE_OFF -> vm.stopScan()
+                }
+            }
+        }
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
     }
 
     // 连接成功自动返回主页
@@ -131,6 +194,16 @@ fun ScanScreen(vm: BudsViewModel, navController: NavHostController) {
 
             ConnectionState.Disconnected -> connectingAddress = null
             ConnectionState.Connecting -> Unit
+        }
+    }
+
+    // 连接若在进入 Connecting 前就失败（例如蓝牙刚好关闭），恢复结果列表可点击状态。
+    val currentConnection by rememberUpdatedState(state.connection)
+    LaunchedEffect(connectingAddress) {
+        if (connectingAddress == null) return@LaunchedEffect
+        delay(3_000)
+        if (currentConnection == ConnectionState.Disconnected) {
+            connectingAddress = null
         }
     }
 
@@ -148,7 +221,7 @@ fun ScanScreen(vm: BudsViewModel, navController: NavHostController) {
                 }
             }
 
-            if (!demo && !hasPermission) {
+            if (!demo && !hasScanPermission) {
                 item {
                     Text(
                         text = stringResource(R.string.scan_permission_needed),
@@ -163,10 +236,10 @@ fun ScanScreen(vm: BudsViewModel, navController: NavHostController) {
                     WearListButton(
                         iconRes = R.drawable.ic_bluetooth,
                         label = stringResource(R.string.scan_grant_permission),
-                        onClick = { permissionLauncher.launch(BlePermissions) },
+                        onClick = { scanPermissionLauncher.launch(ScanPermissions) },
                     )
                 }
-                if (permissionDenied) {
+                if (scanPermissionDenied) {
                     item {
                         Text(
                             text = stringResource(R.string.scan_permission_denied_hint),
@@ -216,10 +289,30 @@ fun ScanScreen(vm: BudsViewModel, navController: NavHostController) {
                             enabled = connectingAddress == null &&
                                 state.connection != ConnectionState.Connecting,
                             onClick = {
-                                connectingAddress = device.address
-                                vm.stopScan()
-                                vm.connect(device)
+                                connectPermissionDenied = false
+                                if (demo || hasConnectPermission(context)) {
+                                    connectingAddress = device.address
+                                    vm.stopScan()
+                                    vm.connect(device)
+                                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    pendingConnectDevice = device
+                                    connectPermissionLauncher.launch(
+                                        Manifest.permission.BLUETOOTH_CONNECT,
+                                    )
+                                }
                             },
+                        )
+                    }
+                }
+                if (connectPermissionDenied) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.scan_connect_permission_denied_hint),
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
                         )
                     }
                 }
@@ -229,7 +322,18 @@ fun ScanScreen(vm: BudsViewModel, navController: NavHostController) {
                         label = stringResource(R.string.scan_rescan),
                         enabled = !scanning && state.connection != ConnectionState.Connecting,
                         onClick = {
-                            if (hasPermission || demo) vm.startScan()
+                            if (demo) {
+                                scanTrigger++
+                            } else {
+                                val granted = hasScanPermissions(context)
+                                hasScanPermission = granted
+                                scanPermissionDenied = !granted
+                                if (granted) {
+                                    scanTrigger++
+                                } else {
+                                    scanPermissionLauncher.launch(ScanPermissions)
+                                }
+                            }
                         },
                     )
                 }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +46,10 @@ fun DeviceInfoScreen(vm: BudsViewModel, navController: NavHostController) {
     val listState = rememberScalingLazyListState()
     CrownScrollEffect(listState)
     var showResetConfirm by remember { mutableStateOf(false) }
-    val canControl = state.connected || state.demo
+    val canControl = state.canControl
+    LaunchedEffect(canControl) {
+        if (!canControl) showResetConfirm = false
+    }
     val unknown = stringResource(R.string.common_unknown)
     val modelLabel = if (state.model.isBlank()) unknown else state.model
     val firmwareLabel = if (state.firmware.isBlank()) unknown else state.firmware

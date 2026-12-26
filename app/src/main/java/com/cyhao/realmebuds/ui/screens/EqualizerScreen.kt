@@ -47,7 +47,7 @@ fun EqualizerScreen(vm: BudsViewModel, navController: NavHostController) {
     val state by vm.state.collectAsState()
     val listState = rememberScalingLazyListState()
     CrownScrollEffect(listState)
-    val canControl = state.connected || state.demo
+    val canControl = state.canControl
 
     ScreenScaffold(scrollState = listState) { padding ->
         ScalingLazyColumn(state = listState, contentPadding = padding) {

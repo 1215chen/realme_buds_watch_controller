@@ -29,12 +29,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlin.math.abs
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,10 +71,6 @@ import com.cyhao.realmebuds.ui.components.WearSwitchRow
 import com.cyhao.realmebuds.ui.theme.ConnectedGreen
 import com.cyhao.realmebuds.util.Haptics
 import com.cyhao.realmebuds.ui.components.CrownScrollEffect
-import kotlinx.coroutines.delay
-
-/** 「查找耳机」反馈时长（毫秒）。 */
-private const val FindBudsFeedbackMillis = 3_000L
 
 /**
  * 主页：设备卡（电量圆环）+ 降噪快捷切换 + EQ/游戏模式/按键设置/设备信息 + 更多。
@@ -86,7 +82,7 @@ fun HomeScreen(vm: BudsViewModel, navController: NavHostController) {
     val listState = rememberScalingLazyListState()
     CrownScrollEffect(listState)
     val context = LocalContext.current
-    var finding by remember { mutableStateOf(false) }
+    val currentFinding by rememberUpdatedState(state.findingBuds)
 
     LaunchedEffect(state.connection) {
         // Wear OS 使用系统触觉，不额外震动；ColorOS/旧系统用 Vibrator 反馈
@@ -95,16 +91,17 @@ fun HomeScreen(vm: BudsViewModel, navController: NavHostController) {
         }
     }
 
-    LaunchedEffect(finding) {
-        if (finding) {
-            delay(FindBudsFeedbackMillis)
-            finding = false
+    // 离开主页时若仍在响铃，主动发送停止命令，避免耳机持续响铃且无停止入口。
+    DisposableEffect(Unit) {
+        onDispose {
+            if (currentFinding) vm.stopFindBuds()
         }
     }
 
     val connected = state.connected
     val connecting = state.connection == ConnectionState.Connecting
-    val canControl = connected || state.demo
+    val canControl = state.canControl
+    val finding = state.findingBuds
     val caps = state.capabilities
     val firmwareLabel = if (state.firmware.isBlank()) stringResource(R.string.common_unknown) else state.firmware
 
@@ -161,6 +158,20 @@ fun HomeScreen(vm: BudsViewModel, navController: NavHostController) {
                     )
                 }
             } else {
+                if (!canControl) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.home_info_only_hint),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                        )
+                    }
+                }
                 item {
                     AncSegmentedSelector(
                         current = state.ancMode,
@@ -224,13 +235,11 @@ fun HomeScreen(vm: BudsViewModel, navController: NavHostController) {
                                 stringResource(R.string.find_buds_desc)
                             },
                             showChevron = false,
-                            enabled = canControl,
+                            enabled = canControl || finding,
                             onClick = {
                                 if (finding) {
-                                    finding = false
                                     vm.stopFindBuds()
                                 } else {
-                                    finding = true
                                     vm.findBuds()
                                 }
                             },

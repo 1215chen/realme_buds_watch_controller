@@ -9,8 +9,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
-import android.util.Log
 import com.cyhao.realmebuds.AppInfo
+import com.cyhao.realmebuds.util.DiagLog
 import com.cyhao.realmebuds.R
 import com.cyhao.realmebuds.data.AncLevel
 import com.cyhao.realmebuds.data.AncMode
@@ -70,13 +70,14 @@ class BleBudsRepository(
     private val handlerThread = HandlerThread("budswear-ble").apply { start() }
     private val handler = Handler(handlerThread.looper)
 
-    private val bluetoothManager: BluetoothManager? =
-        appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+    private val bluetoothManager: BluetoothManager?
+        get() = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
 
     private val adapter: BluetoothAdapter? get() = try {
         bluetoothManager?.adapter
     } catch (e: SecurityException) {
         // 未授予 BLUETOOTH_CONNECT 时平台可能直接抛 SecurityException；扫描/连接会再检查权限。
+        DiagLog.w(TAG, "adapter access denied", e)
         null
     }
 
@@ -90,7 +91,7 @@ class BleBudsRepository(
     // ------------------------------------------------------------------- 扫描器
     private val scanner = BleScanner(
         appContext = appContext,
-        adapter = adapter,
+        adapterProvider = { adapter },
         handler = handler,
         onResults = { results -> _scanResults.value = results },
         onScanningChanged = { scanningNow -> _scanning.value = scanningNow },
@@ -143,21 +144,37 @@ class BleBudsRepository(
     private val connectTimeoutRunnable = Runnable { onConnectTimeout() }
     private val reconnectRunnable = Runnable { reconnectLastDevice() }
 
+    // --------------------------------------------------------------- 查找耳机
+    private var findBudsGeneration: Long = 0L
+    private var findBudsInFlight: Boolean = false
+    private val findBudsTimeoutRunnable = Runnable { onFindBudsTimeout() }
+
     // ================================================================== 扫描
     override fun startScan() = runOnBleThread {
-        if (closed) return@runOnBleThread
+        if (closed) {
+            DiagLog.w(TAG, "startScan ignored: repository closed")
+            return@runOnBleThread
+        }
         if (!hasScanPermission()) {
+            DiagLog.w(TAG, "startScan failed: scan permission denied")
             _messages.tryEmit(R.string.msg_bt_not_ready)
             return@runOnBleThread
         }
         val bluetoothAdapter = adapter
-        if (bluetoothAdapter == null || !isAdapterReady(bluetoothAdapter)) {
+        if (bluetoothAdapter == null) {
+            DiagLog.w(TAG, "startScan failed: BluetoothAdapter is null")
+            _messages.tryEmit(R.string.msg_bt_not_ready)
+            return@runOnBleThread
+        }
+        if (!isAdapterReady(bluetoothAdapter)) {
+            DiagLog.w(TAG, "startScan failed: adapter disabled or LE scanner unavailable")
             _messages.tryEmit(R.string.msg_bt_not_ready)
             return@runOnBleThread
         }
         if (scanner.start()) {
             _messages.tryEmit(R.string.msg_scanning)
         } else {
+            DiagLog.w(TAG, "startScan failed: scanner.start() returned false")
             _messages.tryEmit(R.string.msg_bt_not_ready)
         }
     }
@@ -172,6 +189,8 @@ class BleBudsRepository(
     override fun disconnect() = runOnBleThread {
         userDisconnect = true
         settings.clearDevice()
+        sendBestEffortFindStop()
+        resetFindBudsState()
         handler.removeCallbacks(connectTimeoutRunnable)
         handler.removeCallbacks(reconnectRunnable)
         closeTransports()
@@ -180,6 +199,8 @@ class BleBudsRepository(
             copy(
                 connection = ConnectionState.Disconnected,
                 battery = BatteryInfo(),
+                controlReady = false,
+                findingBuds = false,
             )
         }
         _messages.tryEmit(R.string.msg_disconnected)
@@ -216,7 +237,7 @@ class BleBudsRepository(
             BleConstants.BLE_HANDSHAKE_TOKEN,
             DeviceProfile.fromDeviceName(device.name),
         )
-        Log.i(
+        DiagLog.i(
             TAG,
             "connect device='$targetName' profile=${protocol.profile} app=${AppInfo.VERSION}",
         )
@@ -233,6 +254,8 @@ class BleBudsRepository(
                 name = device.name,
                 address = device.address,
                 isRealme = device.realme,
+                controlReady = false,
+                findingBuds = false,
                 model = "",
                 firmware = "",
                 battery = BatteryInfo(),
@@ -272,9 +295,12 @@ class BleBudsRepository(
 
     private fun onConnectTimeout() {
         if (closed) return
-        if (connectedAnnounced && controlChannel == ControlChannel.NONE) return
         if (controlChannel != ControlChannel.NONE) return
-        Log.i(TAG, "connect timeout, gattReady=$gattReady rfcommTried=$rfcommTried")
+        if (connectedAnnounced && gattReady) {
+            DiagLog.i(TAG, "connect timeout: keeping info-only GATT link (rfcommTried=$rfcommTried)")
+            return
+        }
+        DiagLog.i(TAG, "connect timeout, gattReady=$gattReady rfcommTried=$rfcommTried")
         closeGattTransport()
         if (targetIsRealme && !rfcommTried) {
             startRfcommConnection()
@@ -305,6 +331,8 @@ class BleBudsRepository(
             copy(
                 connection = ConnectionState.Disconnected,
                 battery = BatteryInfo(),
+                controlReady = false,
+                findingBuds = false,
             )
         }
         _messages.tryEmit(R.string.msg_failed)
@@ -319,17 +347,37 @@ class BleBudsRepository(
         cancelPendingTimeout()
         if (userDisconnect) {
             userDisconnect = false
-            updateState { copy(connection = ConnectionState.Disconnected, battery = BatteryInfo()) }
+            updateState {
+                copy(
+                    connection = ConnectionState.Disconnected,
+                    battery = BatteryInfo(),
+                    controlReady = false,
+                    findingBuds = false,
+                )
+            }
             _messages.tryEmit(R.string.msg_disconnected)
             return
         }
         if (reconnectAttempts < BleConstants.MAX_RECONNECT_ATTEMPTS) {
             reconnectAttempts++
-            updateState { copy(connection = ConnectionState.Connecting) }
+            updateState {
+                copy(
+                    connection = ConnectionState.Connecting,
+                    controlReady = false,
+                    findingBuds = false,
+                )
+            }
             _messages.tryEmit(R.string.msg_connecting)
             handler.postDelayed(reconnectRunnable, reconnectDelayMs(reconnectAttempts))
         } else {
-            updateState { copy(connection = ConnectionState.Disconnected, battery = BatteryInfo()) }
+            updateState {
+                copy(
+                    connection = ConnectionState.Disconnected,
+                    battery = BatteryInfo(),
+                    controlReady = false,
+                    findingBuds = false,
+                )
+            }
             _messages.tryEmit(R.string.msg_disconnected)
         }
     }
@@ -346,6 +394,7 @@ class BleBudsRepository(
         sequenceEchoMode = SEQ_ECHO_UNKNOWN
         cancelGenericGattProbe()
         resetAncTracking()
+        resetFindBudsState()
     }
 
     private fun closeGattTransport() {
@@ -419,18 +468,27 @@ class BleBudsRepository(
 
                 controlChannel == ControlChannel.BLE_GATT -> handleLinkLost()
                 // RFCOMM 控制通道仍在：GATT 掉线不影响控制，忽略。
-                else -> Unit
+                controlChannel == ControlChannel.RFCOMM -> Unit
+                // 仅标准 GATT 信息态断线：若 RFCOMM 正在尝试则等待其结果，否则按断链处理。
+                rfcommTransport != null -> DiagLog.i(TAG, "info-only GATT disconnected while RFCOMM pending")
+                else -> handleLinkLost()
             }
         }
 
         override fun onGattFailed() {
             if (closed) return
             gattReady = false
-            if (connectedAnnounced) return
-            if (targetIsRealme && !rfcommTried) {
-                startRfcommConnection()
-            } else {
-                failConnection()
+            gattTransport = null
+            when {
+                controlChannel == ControlChannel.RFCOMM -> Unit
+                controlChannel == ControlChannel.BLE_GATT -> handleLinkLost()
+                connectedAnnounced -> {
+                    if (rfcommTransport == null) {
+                        if (targetIsRealme && !rfcommTried) startRfcommConnection() else handleLinkLost()
+                    }
+                }
+                targetIsRealme && !rfcommTried -> startRfcommConnection()
+                else -> failConnection()
             }
         }
     }
@@ -448,10 +506,12 @@ class BleBudsRepository(
             if (closed) return
             rfcommReady = false
             rfcommTransport = null
-            if (controlChannel == ControlChannel.RFCOMM) {
-                handleLinkLost()
-            } else if (!connectedAnnounced) {
-                if (gattReady) announceConnectedIfNeeded() else failConnection()
+            when {
+                controlChannel == ControlChannel.RFCOMM -> handleLinkLost()
+                !connectedAnnounced -> {
+                    if (gattReady) announceConnectedIfNeeded() else failConnection()
+                }
+                !gattReady && controlChannel == ControlChannel.NONE -> handleLinkLost()
             }
         }
 
@@ -459,10 +519,13 @@ class BleBudsRepository(
             if (closed) return
             rfcommReady = false
             rfcommTransport = null
-            if (!connectedAnnounced) {
-                if (gattReady) announceConnectedIfNeeded() else failConnection()
+            when {
+                controlChannel != ControlChannel.NONE -> Unit
+                !connectedAnnounced -> {
+                    if (gattReady) announceConnectedIfNeeded() else failConnection()
+                }
+                !gattReady -> handleLinkLost()
             }
-            // 已经处于连接状态：保留当前（标准 GATT 或已有控制通道）。
         }
     }
 
@@ -487,7 +550,7 @@ class BleBudsRepository(
         if (closed || genericGattProbePending || controlChannel != ControlChannel.NONE) return
         genericGattProbePending = true
         controlChannel = ControlChannel.BLE_GATT
-        Log.i(TAG, "probing generic private GATT channel")
+        DiagLog.i(TAG, "probing generic private GATT channel")
         startInitSequence()
         val timeout = Runnable { onGenericGattProbeTimeout() }
         genericGattProbeTimeoutRunnable = timeout
@@ -498,7 +561,7 @@ class BleBudsRepository(
         if (!genericGattProbePending) return
         genericGattProbePending = false
         cancelGenericGattProbeTimer()
-        Log.i(TAG, "generic private GATT channel responded, using it as control channel")
+        DiagLog.i(TAG, "generic private GATT channel responded, using it as control channel")
         announceConnectedIfNeeded()
     }
 
@@ -506,7 +569,7 @@ class BleBudsRepository(
         genericGattProbeTimeoutRunnable = null
         if (closed || !genericGattProbePending) return
         genericGattProbePending = false
-        Log.w(TAG, "generic private GATT channel did not respond, falling back to RFCOMM")
+        DiagLog.w(TAG, "generic private GATT channel did not respond, falling back to RFCOMM")
         controlChannel = ControlChannel.NONE
         commandQueue.clear()
         pendingCommand = null
@@ -532,9 +595,30 @@ class BleBudsRepository(
     }
 
     private fun announceConnectedIfNeeded() {
-        if (connectedAnnounced) return
+        val hasControl = controlChannel != ControlChannel.NONE
+        if (connectedAnnounced) {
+            // 从仅信息态升级到私有控制通道就绪（如标准 GATT 先连上，随后 RFCOMM 就绪）。
+            if (hasControl && !_state.value.controlReady) {
+                reconnectAttempts = 0
+                updateState {
+                    copy(
+                        isRealme = true,
+                        controlReady = true,
+                    )
+                }
+                settings.saveDevice(
+                    ScannedDevice(
+                        name = targetName,
+                        address = targetAddress.orEmpty(),
+                        rssi = 0,
+                        realme = targetIsRealme,
+                    )
+                )
+            }
+            return
+        }
         connectedAnnounced = true
-        reconnectAttempts = 0
+        if (hasControl) reconnectAttempts = 0
         val current = _state.value
         val resolvedModel = current.model.ifBlank { modelFromGatt.ifBlank { targetName } }
         updateState {
@@ -542,21 +626,24 @@ class BleBudsRepository(
                 connection = ConnectionState.Connected,
                 name = targetName,
                 address = targetAddress.orEmpty(),
-                isRealme = targetIsRealme || controlChannel != ControlChannel.NONE,
+                isRealme = targetIsRealme || hasControl,
+                controlReady = hasControl,
                 model = resolvedModel,
                 firmware = current.firmware.ifBlank { firmwareFromGatt },
                 // 能力项完全由协议通知动态确认（入耳/多点/ANC 等级），不做机型写死
             )
         }
-        // 记住本次成功连接的设备，下次启动自动回连
-        settings.saveDevice(
-            ScannedDevice(
-                name = targetName,
-                address = targetAddress.orEmpty(),
-                rssi = 0,
-                realme = targetIsRealme,
+        if (hasControl) {
+            // 记住本次建立完整控制通道的设备，下次启动自动回连
+            settings.saveDevice(
+                ScannedDevice(
+                    name = targetName,
+                    address = targetAddress.orEmpty(),
+                    rssi = 0,
+                    realme = targetIsRealme,
+                )
             )
-        )
+        }
         _messages.tryEmit(R.string.msg_connected)
     }
 
@@ -629,7 +716,7 @@ class BleBudsRepository(
     private fun ByteArray.hex(): String = joinToString("") { "%02X".format(it) }
 
     private fun writeFrame(frame: ByteArray) {
-        Log.d(TAG, "TX ch=$controlChannel dialect=$dialect ${frame.size}B ${frame.hex()}")
+        DiagLog.d(TAG, "TX ch=$controlChannel dialect=$dialect ${frame.size}B ${frame.hex()}")
         when (controlChannel) {
             ControlChannel.BLE_GATT -> gattTransport?.write(frame)
             ControlChannel.RFCOMM -> rfcommTransport?.write(frame)
@@ -646,7 +733,7 @@ class BleBudsRepository(
         // 帧方言探测：OPO 完全无回包时切换 Telink 帧再试一次。
         if (command.probeDialect && receivedFrameCount == 0 && dialect == FrameDialect.OPO) {
             dialect = FrameDialect.TL
-            Log.i(TAG, "no frames received, probing TL frame dialect")
+            DiagLog.i(TAG, "no frames received, probing TL frame dialect")
             commandQueue.addFirst(command.copy(probeDialect = false))
             sendNextCommand()
             return
@@ -673,14 +760,14 @@ class BleBudsRepository(
 
     // ================================================================== 收包
     private fun onTransportData(data: ByteArray) {
-        Log.d(TAG, "RX ch=$controlChannel ${data.size}B ${data.hex()}")
+        DiagLog.d(TAG, "RX ch=$controlChannel ${data.size}B ${data.hex()}")
         if (closed) return
         assembler.feed(data) { frame ->
             receivedFrameCount++
             onGenericGattProbeFrame()
             if (frame.dialect != dialect) {
                 dialect = frame.dialect
-                Log.i(TAG, "detected frame dialect ${frame.dialect}")
+                DiagLog.i(TAG, "detected frame dialect ${frame.dialect}")
             }
             handleFrame(frame)
         }
@@ -710,7 +797,7 @@ class BleBudsRepository(
                 // 其他非零值表示被拒绝。若不处理，UI 会先乐观显示新状态，直到回读才发现没生效。
                 val status = frame.payload.firstOrNull()?.toInt()?.and(0xFF)
                 if (status != null && status != 0x00) {
-                    Log.w(
+                    DiagLog.w(
                         TAG,
                         "rejected cmd=0x%04X seq=0x%02X status=0x%02X".format(
                             pending.protocolCommand.command,
@@ -735,7 +822,7 @@ class BleBudsRepository(
                     sendNextCommand()
                     return
                 }
-                Log.d(
+                DiagLog.d(
                     TAG,
                     "ACK cmd=0x%04X seq=0x%02X".format(
                         pending.protocolCommand.command,
@@ -749,7 +836,7 @@ class BleBudsRepository(
                 pending.onSuccess?.invoke()
                 sendNextCommand()
             } else {
-                Log.d(
+                DiagLog.d(
                     TAG,
                     "ignore late ACK cmd=0x%04X seq=0x%02X expectedSeq=0x%02X".format(
                         frame.command,
@@ -761,7 +848,7 @@ class BleBudsRepository(
         }
         if (!matched && frame.isResponse) {
             // 超时查询的迟到响应不属于当前请求，不能覆盖用户刚设置的状态。
-            Log.d(
+            DiagLog.d(
                 TAG,
                 "ignore unmatched response cmd=0x%04X seq=0x%02X pending=%s".format(
                     frame.command,
@@ -779,7 +866,7 @@ class BleBudsRepository(
                     (frame.payload[0].toInt() and 0xFF) == OpoSubscriptionType.ANC_MODE
                 )
         ) {
-            Log.d(
+            DiagLog.d(
                 TAG,
                 "ANC raw profile=${protocol.profile} cmd=0x%04X payload=%s".format(
                     frame.command,
@@ -838,7 +925,7 @@ class BleBudsRepository(
         val incoming = AncSnapshot(event.mode, event.level ?: current.level)
         val target = ancTarget
         val authoritative = verifyGeneration != null && verifyGeneration == ancGeneration
-        Log.d(
+        DiagLog.d(
             TAG,
             "ANC mode event mode=${event.mode} level=${event.level} profile=${protocol.profile} target=$target",
         )
@@ -849,14 +936,14 @@ class BleBudsRepository(
                     event.level == null ||
                     event.level == target.level)
             if (!matches) {
-                Log.d(
+                DiagLog.d(
                     TAG,
                     "ignore stale ANC event mode=${event.mode} level=${event.level} " +
                         "target=$target gen=$ancGeneration",
                 )
                 return
             }
-            Log.d(TAG, "ANC event matches optimistic target=$target")
+            DiagLog.d(TAG, "ANC event matches optimistic target=$target")
             applyAncSnapshot(incoming, levelReported = event.level != null)
             ancConfirmed = incoming
             ancConfirmedGeneration = maxOf(ancConfirmedGeneration, ancGeneration)
@@ -864,7 +951,7 @@ class BleBudsRepository(
         }
 
         if (authoritative && target != null) {
-            Log.i(
+            DiagLog.i(
                 TAG,
                 "ANC verification gen=$verifyGeneration " +
                     "target=$target actual=${event.mode}/${event.level}",
@@ -885,7 +972,7 @@ class BleBudsRepository(
         if (target != null) {
             val matches = target.mode == AncMode.NoiseCancellation && target.level == level
             if (!matches) {
-                Log.d(TAG, "ignore ANC level event level=$level target=$target gen=$ancGeneration")
+                DiagLog.d(TAG, "ignore ANC level event level=$level target=$target gen=$ancGeneration")
                 return
             }
             updateState { copy(capabilities = capabilities.copy(ancLevel = true)) }
@@ -901,7 +988,7 @@ class BleBudsRepository(
             )
         }
         ancConfirmed = current.copy(level = level)
-        Log.d(TAG, "ANC level reported level=$level mode=${current.mode}")
+        DiagLog.d(TAG, "ANC level reported level=$level mode=${current.mode}")
     }
 
     private fun applyAncSnapshot(snapshot: AncSnapshot, levelReported: Boolean) {
@@ -931,7 +1018,7 @@ class BleBudsRepository(
         ancGeneration += 1
         ancTarget = target
         applyAncSnapshot(target, levelReported = false)
-        Log.d(
+        DiagLog.d(
             TAG,
             "ANC user target=$target gen=$ancGeneration confirmed=$ancConfirmed profile=${protocol.profile}",
         )
@@ -944,21 +1031,21 @@ class BleBudsRepository(
             ancConfirmedGeneration = generation
         }
         if (generation != ancGeneration || ancTarget != target) {
-            Log.d(TAG, "ignore ACK for superseded ANC target=$target gen=$generation")
+            DiagLog.d(TAG, "ignore ACK for superseded ANC target=$target gen=$generation")
             return
         }
-        Log.d(TAG, "ANC set confirmed by device target=$target gen=$generation")
+        DiagLog.d(TAG, "ANC set confirmed by device target=$target gen=$generation")
         applyAncSnapshot(target, levelReported = false)
         scheduleAncSettle(generation)
     }
 
     private fun onAncSetFailure(generation: Long) {
         if (generation != ancGeneration) {
-            Log.d(TAG, "ignore failure for superseded ANC command gen=$generation")
+            DiagLog.d(TAG, "ignore failure for superseded ANC command gen=$generation")
             return
         }
         val rollback = ancConfirmed ?: currentAncSnapshot()
-        Log.w(TAG, "ANC set failed, rollback to $rollback")
+        DiagLog.w(TAG, "ANC set failed, rollback to $rollback")
         clearAncTarget()
         applyAncSnapshot(rollback, levelReported = false)
         ancConfirmed = rollback
@@ -979,7 +1066,7 @@ class BleBudsRepository(
             ancSettleRunnable = null
             if (generation != ancGeneration || ancTarget == null) return@Runnable
             val target = ancTarget ?: return@Runnable
-            Log.i(TAG, "ANC settle window elapsed, verify actual state for target=$target")
+            DiagLog.i(TAG, "ANC settle window elapsed, verify actual state for target=$target")
             sendCommand(
                 protocol.ancModeRequest(),
                 silent = true,
@@ -995,7 +1082,7 @@ class BleBudsRepository(
             val timeout = Runnable {
                 ancVerifyTimeoutRunnable = null
                 if (generation != ancGeneration || ancTarget == null) return@Runnable
-                Log.w(TAG, "ANC verification timed out, stop blocking device events")
+                DiagLog.w(TAG, "ANC verification timed out, stop blocking device events")
                 clearAncTarget()
             }
             ancVerifyTimeoutRunnable = timeout
@@ -1024,7 +1111,7 @@ class BleBudsRepository(
         ancConfirmed = null
         ancConfirmedGeneration = 0L
         ancGeneration += 1
-        Log.d(TAG, "ANC tracking reset gen=$ancGeneration")
+        DiagLog.d(TAG, "ANC tracking reset gen=$ancGeneration")
     }
 
     private data class AncSnapshot(val mode: AncMode, val level: AncLevel)
@@ -1148,21 +1235,76 @@ class BleBudsRepository(
     }
 
     override fun findBuds() = runOnBleThread {
-        sendCommand(protocol.findBuds(true), onSuccess = {
-            _messages.tryEmit(R.string.msg_find_buds)
-        })
+        if (_state.value.findingBuds || findBudsInFlight) return@runOnBleThread
+        val gen = ++findBudsGeneration
+        findBudsInFlight = true
+        sendCommand(
+            protocol.findBuds(true),
+            onSuccess = {
+                if (gen != findBudsGeneration) return@sendCommand
+                findBudsInFlight = false
+                updateState { copy(findingBuds = true) }
+                _messages.tryEmit(R.string.msg_find_buds)
+                handler.removeCallbacks(findBudsTimeoutRunnable)
+                handler.postDelayed(findBudsTimeoutRunnable, FIND_BUDS_TIMEOUT_MS)
+            },
+            onFailure = {
+                if (gen != findBudsGeneration) return@sendCommand
+                findBudsInFlight = false
+                updateState { copy(findingBuds = false) }
+            },
+        )
     }
 
     override fun stopFindBuds() = runOnBleThread {
-        sendCommand(protocol.findBuds(false), onSuccess = {
-            _messages.tryEmit(R.string.msg_find_stopped)
-        })
+        stopFindBudsInternal()
+    }
+
+    private fun stopFindBudsInternal() {
+        handler.removeCallbacks(findBudsTimeoutRunnable)
+        if (!_state.value.findingBuds && !findBudsInFlight) return
+        val gen = ++findBudsGeneration
+        findBudsInFlight = false
+        if (controlChannel == ControlChannel.NONE) {
+            updateState { copy(findingBuds = false) }
+            return
+        }
+        sendCommand(
+            protocol.findBuds(false),
+            onSuccess = {
+                if (gen != findBudsGeneration) return@sendCommand
+                updateState { copy(findingBuds = false) }
+                _messages.tryEmit(R.string.msg_find_stopped)
+            },
+            onFailure = {
+                // 停止失败/超时保留 findingBuds 状态，让用户可再次点击停止。
+                DiagLog.w(TAG, "stopFindBuds failed, keeping findingBuds state")
+            },
+        )
+    }
+
+    private fun onFindBudsTimeout() {
+        if (closed || !_state.value.findingBuds) return
+        DiagLog.i(TAG, "findBuds timeout elapsed, sending stop command")
+        stopFindBudsInternal()
+    }
+
+    private fun sendBestEffortFindStop() {
+        if (!_state.value.findingBuds || controlChannel == ControlChannel.NONE) return
+        val stop = protocol.findBuds(false)
+        writeFrame(frameEncoder.encode(dialect, stop.command, stop.payload))
+    }
+
+    private fun resetFindBudsState() {
+        handler.removeCallbacks(findBudsTimeoutRunnable)
+        findBudsGeneration++
+        findBudsInFlight = false
     }
 
     override fun factoryReset() = runOnBleThread {
         // 恢复出厂在 APK 中对应 setRestoreData，但 opcode 未确认且属于高风险操作；
         // 在拿到真机抓包前不下发，避免误触发。
-        Log.w(TAG, "factoryReset: opcode not confirmed, refusing to send")
+        DiagLog.w(TAG, "factoryReset: opcode not confirmed, refusing to send")
         _messages.tryEmit(R.string.msg_failed)
     }
 
@@ -1170,7 +1312,7 @@ class BleBudsRepository(
         // 应用启动时自动回连上次成功连接过的耳机
         val device = initialDevice
         if (device != null) {
-            Log.i(TAG, "auto-reconnect last device: ${device.name} ${device.address}")
+            DiagLog.i(TAG, "auto-reconnect last device: ${device.name} ${device.address}")
             handler.postDelayed({
                 if (!closed && _state.value.connection == ConnectionState.Disconnected) {
                     connectInternal(device, isReconnect = false)
@@ -1192,6 +1334,7 @@ class BleBudsRepository(
         handler.post {
             handler.removeCallbacks(connectTimeoutRunnable)
             handler.removeCallbacks(reconnectRunnable)
+            resetFindBudsState()
             cancelGenericGattProbe()
             cancelPendingTimeout()
             scanner.close()
@@ -1255,6 +1398,7 @@ class BleBudsRepository(
 
     private companion object {
         const val TAG = "BleBudsRepository"
+        const val FIND_BUDS_TIMEOUT_MS = 3_000L
         const val SEQ_ECHO_UNKNOWN = 0
         const val SEQ_ECHO_SUPPORTED = 1
         const val SEQ_ECHO_UNSUPPORTED = 2

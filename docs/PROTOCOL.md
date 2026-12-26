@@ -68,6 +68,21 @@ AA | len(2B LE) | 00 00 | cmd(2B LE) | seq(1B) | len(2B LE) | payload(len B)
 - OnePlus Buds 4 日志实测：旧包发 `0x02` 时上报 `0x0080`（降噪 Smart）与 `0x0040`（Light）；关闭发 `0x01` 上报 `0x0008`；旧包把 `0x0008` 误当降噪深度导致回弹。
 - 写命令 ACK `0x8404` 首字节为状态：`00` 接受；`0E` 表示未佩戴耳机、设备拒绝切换。
 
+### OPPO Enco Air5 Pro（PID 06C410）独立 profile
+
+2026-12-26 诊断日志（旧包 `profile=REALME app=1.2.2`）实测：
+
+- 点「通透」发送 `...01 01 02`，随后 `0x810C` 回 `00 01 01 20 00`（`0x0020`，降噪 Medium），旧表误判为降噪 Smart；说明 Air5 Pro 不适用 realme 默认表。
+- 点「关闭」发送 `...01 01 01`，订阅回报 `03 01 01 08 00`（`0x0008`）；旧 realme 表把 `0x0008` 当降噪 Deep，导致回弹。
+- Air5 Pro 使用与 Enco Free4 / OnePlus Buds 4 同族的 HeyMelody 写/报表：关闭写 `0x01`、通透写 `0x04`、降噪等级 `Deep 0x10 / Medium 0x20 / Light 0x40 / Smart 0x80`；上报 `0x0008` / `0x0100` / `0x0020` 等。
+- 蓝牙名匹配只使用 `encoair5pro` 片段，避免把 `realme Buds Air 5 Pro` 误套成 OPPO 表。
+
+### 未识别型号兜底
+
+- 明确含 `realme` 的型号保留 `REALME` 旧表；`Enco Air4` / `Air4s` / `Air4i` 走 `ENCO_AIR4`；`Enco Air4 Pro` 走现代 HeyMelody 表。
+- 未识别但含 `OPPO` / `OnePlus` / `Enco` 的型号走现代 HeyMelody 兜底 `HEYMELODY`，不再默认落到 `REALME`；无法判断品牌的名称仍保留 `REALME`，避免误伤旧 realme 别名。
+- 该兜底是基于名称的保守分类，不是完整型号数据库；PID 查询（`0x0103`）可作为后续更精确的识别手段。
+
 ## 4. 能力（由耳机上报决定 UI）
 
 - 双设备连接：MISC 状态里出现多点连接类型（0x11）→ 显示开关；

@@ -1,5 +1,17 @@
 # 更新记录
 
+## v1.2.3（2026-12-26）
+- **OPPO Enco Air5 Pro 独立 ANC profile**：新增 `ENCO_AIR5_PRO`，写入关闭 `0x01`、通透 `0x04`、降噪等级 `Deep 0x10 / Medium 0x20 / Light 0x40 / Smart 0x80`；上报关闭 `0x0008`、通透 `0x0100`、ANC 父节点 `0x0002` 与等级位。依据 2026-12-26 抓包日志：旧包按 `REALME` 发通透 `0x02`，实际回报 `0x0020`（误进降噪）；关闭 `0x01` 回 `0x0008`（被旧表误读为降噪深度）。只匹配 `encoair5pro`，避免误伤 `realme Buds Air 5 Pro`
+- **未识别型号不再默认套 REALME 旧表**：未识别的 OPPO / OnePlus / Enco 型号改走现代 HeyMelody 兜底 profile `HEYMELODY`；明确含 `realme` 的名称保留 `REALME`；`Enco Air4` / `Air4s` / `Air4i` 走旧 Air4 表，`Enco Air4 Pro` 走现代兜底
+- **诊断日志导出**：设置 → 关于 → 导出诊断日志；内存环形缓冲 800 行（连接、扫描、TX/RX、ANC 原始帧等），Android 10+ 同时写入 `Download/buds-diag-HHmmss.txt`，调起系统分享，无分享目标时复制到剪贴板；使用 FileProvider，无需存储权限
+- **首次授权扫描修复**：`BleScanner` 改用动态 `adapterProvider`，`BluetoothManager` / adapter 按需获取，不再缓存授权前的 `null` 快照；权限回调以 launcher 返回值为准并重新查询，重扫 / `ON_RESUME` 重新校验并启动扫描；失败原因写入诊断日志
+- **权限与扫描流程优化**：Android 12+ 扫描只申请 `BLUETOOTH_SCAN`，点击设备连接时单独申请 `BLUETOOTH_CONNECT`（拒绝时给出提示、可重试）；`startScan` 合并为单一触发路径，去掉权限回调 / `ON_RESUME` 重复启动；蓝牙关闭停止扫描、打开后在有权限时自动重扫；仅 `SCAN` 权限下用厂商广播/地址兜底显示无名设备
+- **标准 GATT 信息态**：新增 `controlReady`，仅标准 GATT 时保留设备信息但禁用 ANC / EQ / 手势 / 查找等控制；标准 GATT 断开、RFCOMM 失败或重连时正确转入断开 / 重连，不再永久假连接
+- **查找耳机**：`findingBuds` 状态移入仓库；起始 ACK 成功后才显示响铃，3 秒超时真正发送停止命令；离开主页停止、断连/失败清理；演示模式同步
+- **诊断日志 / 协议测试**：协议单元测试 10 项通过（新增 Air5 Pro 实测帧、realme Air5 Pro 防误匹配、OPPO/OnePlus 现代兜底）
+- 版本号 1.2.2 → 1.2.3（versionCode 24）；发布说明见 [docs/RELEASE_NOTES_v1.2.3.md](docs/RELEASE_NOTES_v1.2.3.md)
+- 注：Air5 Pro 独立 profile 依据用户抓包日志与公开型号表整理，尚待真机复测；首次授权、权限拆分、蓝牙开关与查找耳机流程未在本机真机验证，欢迎反馈
+
 ## v1.2.2（2026-12-20）
 - 为 **OnePlus Buds 4** 建立独立 ANC profile，不再与 Enco Free4 共用写入/上报分支：OnePlus 关闭写 `0x01`、通透写 `0x04`、降噪等级写 bit 位；关闭上报 `0x0008`、通透上报 `0x0100`、降噪 Smart 上报 `0x0080`、Light 上报 `0x0040`
 - 修复降噪**等级**上报被误当成模式：OnePlus Buds 4 在关闭状态下也会对等级查询返回 `0x0040`（Light），现在只更新等级、不把模式改成降噪；`0x010C 04 01` / `0x0204 03 04 01` 不再单独改变当前模式

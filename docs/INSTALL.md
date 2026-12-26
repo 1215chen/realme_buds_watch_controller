@@ -2,7 +2,7 @@
 
 > 适用：**Wear OS 4/5/6** 手表，以及 **OPPO Watch（ColorOS Watch，Android 8.0+ / API 26+）**
 > 应用名：**耳机控制器**；正式版包名 `com.cyhao.realmebuds`，调试版 `com.cyhao.realmebuds.debug`（debug 构建带 `.debug` 后缀，可与正式版共存）
-> 前置：直接使用已签名交付包 `dist/耳机控制器-1.2.2.apk`（文件名以交付说明为准）；或按根目录 `README.md`「构建」章节自行构建
+> 前置：直接使用已签名交付包 `dist/耳机控制器-1.2.3.apk`（文件名以交付说明为准）；或按根目录 `README.md`「构建」章节自行构建
 > 免责声明：本项目为非官方开源项目，与 realme / OPPO 官方无关；耳机控制协议来自互操作研究，已在 realme Buds T200 与 OPPO Enco Air 5 Pro 上真机验证，其他型号可能存在差异。完整说明见 [DISCLAIMER.md](DISCLAIMER.md)。
 
 ---
@@ -89,14 +89,14 @@ APK 产物与交付包：
 
 | 类型 | 路径 | 包名 |
 |---|---|---|
-| **已签名交付 APK（推荐）** | `dist/耳机控制器-1.2.2.apk`（最终文件名以交付说明为准） | `com.cyhao.realmebuds` |
+| **已签名交付 APK（推荐）** | `dist/耳机控制器-1.2.3.apk`（最终文件名以交付说明为准） | `com.cyhao.realmebuds` |
 | debug（开箱即装） | `app/build/outputs/apk/debug/app-debug.apk` | `com.cyhao.realmebuds.debug` |
 | release（自行构建） | `app/build/outputs/apk/release/app-release-unsigned.apk`（未配置签名，**不可直接安装**） | `com.cyhao.realmebuds` |
 
 安装已签名交付包（推荐）：
 
 ```powershell
-adb install -r "dist\耳机控制器-1.2.2.apk"
+adb install -r "dist\耳机控制器-1.2.3.apk"
 ```
 
 或安装 debug 包（包名带 `.debug`，可与正式版共存）：
@@ -140,17 +140,17 @@ adb uninstall com.cyhao.realmebuds.debug
 
 ## 5. 权限说明
 
-扫描耳机时按系统版本申请权限：
+权限按用途分开申请：进入扫描页只申请扫描权限；点击具体设备连接时再申请连接权限。
 
 | 系统 | 申请权限 |
 |---|---|
-| Android 12+（API 31+，Wear OS 4/5/6） | `BLUETOOTH_SCAN`、`BLUETOOTH_CONNECT` |
+| Android 12+（API 31+，Wear OS 4/5/6） | 扫描：`BLUETOOTH_SCAN`；连接：`BLUETOOTH_CONNECT` |
 | Android 11 及以下（API 26–30，多数 ColorOS Watch） | `ACCESS_FINE_LOCATION`（扫描 BLE 的系统要求；不采集位置） |
 
 | 权限 | 用途 | 说明 |
 |---|---|---|
 | `BLUETOOTH_SCAN` | 扫描附近 BLE 耳机 | Android 12+；声明 `neverForLocation`，**不需要定位权限**、不采集位置 |
-| `BLUETOOTH_CONNECT` | 连接耳机、读写 GATT、获取设备名 | Android 12+；连接与控制的必需权限 |
+| `BLUETOOTH_CONNECT` | 连接耳机、读写 GATT、获取设备名 | Android 12+；点击设备连接时申请，未授予时无法连接 |
 | `ACCESS_FINE_LOCATION` | Android 11 及以下扫描 BLE | 仅旧系统申请；同时需要系统定位开关打开 |
 | `VIBRATE` | 降噪切换/开关/连接成功的震动反馈 | 普通权限，安装即授予 |
 | `INTERNET` | 检查 GitHub Releases 更新 | 普通权限；同意隐私政策后才会发起请求，只读取版本信息，不下载/安装 APK |
@@ -158,7 +158,9 @@ adb uninstall com.cyhao.realmebuds.debug
 说明：
 - `minSdk = 26`：`BLUETOOTH` / `BLUETOOTH_ADMIN` / `ACCESS_FINE_LOCATION` 在清单中带 `maxSdkVersion=30`，Android 12+ 不会请求这些旧权限。
 - 首次启动会先显示隐私政策与免责声明同意页；未同意前不会创建耳机仓库、不会自动回连，也不会联网检查更新。
-- 权限被拒绝时，扫描页会显示「需要蓝牙权限才能扫描设备」与「授予权限」按钮；也可到 **设置 → 应用 → 耳机控制器 → 权限** 手动开启。
+- 扫描权限被拒绝时，扫描页会显示「需要蓝牙权限才能扫描设备」与「授予权限」按钮；连接权限被拒绝时，结果列表下方会提示「未授予“连接附近设备”权限，无法连接耳机」，再次点击设备可重试。也可到 **设置 → 应用 → 耳机控制器 → 权限** 手动开启。
+- 首次/再次授权后扫描由统一入口自动启动，不再依赖退出重进；蓝牙关闭时停止当前扫描，重新打开且已有扫描权限时自动重扫。
+- Android 12+ 仅授予 `BLUETOOTH_SCAN` 时，部分设备可能在广播中不提供名称；此时列表会用厂商广播或地址兜底显示，连接前再申请 `BLUETOOTH_CONNECT`。
 - 可用 adb 预授权（调试方便，注意包名后缀）：
 
   ```powershell
@@ -210,7 +212,7 @@ adb uninstall com.cyhao.realmebuds.debug
 | 只能看到手机设备 | `adb devices` 有多台时用 `adb -s <序列号> install ...` 指定手表 |
 | 无线调试找不到手表 | 确认同一 Wi-Fi、关闭 PC 防火墙/代理、手表未休眠；或改用 USB / 蓝牙调试 |
 | `adb: failed to install ... INSTALL_FAILED_INSUFFICIENT_STORAGE` | 手表存储不足，清理后重装 |
-| release APK 装不上 | 自行构建的 release 未签名（`app-release-unsigned.apk`），请改用已签名交付包 `dist/耳机控制器-1.2.2.apk`，或安装 debug 包 |
+| release APK 装不上 | 自行构建的 release 未签名（`app-release-unsigned.apk`），请改用已签名交付包 `dist/耳机控制器-1.2.3.apk`，或安装 debug 包 |
 | OPPO Watch 提示「解析软件包出现问题」 | 旧版 minSdk 33 导致；1.1.1 起 minSdk 26，可正常安装。仍失败请提供手表系统版本（设置 → 关于 → 版本 / `adb shell getprop ro.build.version.sdk`） |
 
 ### 6.5 权限弹窗不再出现

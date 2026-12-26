@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import android.os.Build
+import android.widget.Toast
 import androidx.navigation.NavHostController
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
@@ -36,6 +37,7 @@ import com.cyhao.realmebuds.data.BudsViewModel
 import com.cyhao.realmebuds.ui.components.WearNavRow
 import com.cyhao.realmebuds.ui.components.WearSwitchRow
 import com.cyhao.realmebuds.ui.components.QqGroupCard
+import com.cyhao.realmebuds.util.DiagLog
 import com.cyhao.realmebuds.util.Haptics
 import com.cyhao.realmebuds.ui.components.CrownScrollEffect
 
@@ -167,6 +169,34 @@ fun AboutScreen(vm: BudsViewModel, navController: NavHostController) {
                     label = stringResource(R.string.about_disclaimer_entry),
                     secondaryLabel = stringResource(R.string.about_disclaimer_entry_desc),
                     onClick = { navController.navigate(BudsRoutes.DISCLAIMER) },
+                )
+            }
+            item {
+                WearNavRow(
+                    iconRes = R.drawable.ic_more,
+                    label = stringResource(R.string.about_export_log),
+                    secondaryLabel = stringResource(R.string.about_export_log_desc),
+                    showChevron = false,
+                    onClick = {
+                        val msg = when (val result = DiagLog.exportAndShare(context)) {
+                            is DiagLog.ExportResult.Shared -> if (result.downloadsName != null) {
+                                context.getString(R.string.about_export_log_shared_dl, result.lineCount)
+                            } else {
+                                context.getString(R.string.about_export_log_shared, result.lineCount)
+                            }
+
+                            is DiagLog.ExportResult.SavedOnly -> context.getString(
+                                R.string.about_export_log_saved_only,
+                                result.lineCount,
+                                result.path,
+                            )
+
+                            DiagLog.ExportResult.Failed -> context.getString(
+                                R.string.about_export_log_failed,
+                            )
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    },
                 )
             }
             item {

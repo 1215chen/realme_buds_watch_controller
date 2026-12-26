@@ -107,6 +107,12 @@
     <string name="about_demo_desc">使用模拟数据体验全部功能</string>
     <string name="about_disclaimer_entry">免责声明</string>
     <string name="about_disclaimer_entry_desc">非官方项目说明</string>
+    <string name="about_export_log">导出诊断日志</string>
+    <string name="about_export_log_desc">分享或保存 txt 日志供排查</string>
+    <string name="about_export_log_shared">已导出 %1$d 行并调起分享</string>
+    <string name="about_export_log_shared_dl">已存至 Download 并调起分享（%1$d 行）</string>
+    <string name="about_export_log_saved_only">无分享应用，已复制并保存 %2$s（%1$d 行）</string>
+    <string name="about_export_log_failed">日志导出失败</string>
     <string name="about_privacy_entry">隐私政策</string>
     <string name="about_privacy_entry_desc">数据与权限说明</string>
 
@@ -128,6 +134,7 @@
     <!-- 页面补充 -->
     <string name="common_unknown">—</string>
     <string name="common_need_connection">请先连接耳机</string>
+    <string name="home_info_only_hint">当前仅支持查看信息，控制通道未建立</string>
     <string name="home_settings">设置</string>
     <string name="home_anc_summary">%1$s · %2$s</string>
     <string name="home_gesture_default">默认设置</string>
@@ -147,6 +154,7 @@
     <string name="scan_rssi">%1$d dBm</string>
     <string name="scan_realme_rssi">realme · %1$d dBm</string>
     <string name="scan_permission_denied_hint">请在系统设置中授予蓝牙权限后重试</string>
+    <string name="scan_connect_permission_denied_hint">未授予“连接附近设备”权限，无法连接耳机</string>
 
     <!-- 新增：左右耳手势 / 设备型号 / 查找停止 / 能力提示 -->
     <string name="gesture_left_ear">左耳</string>

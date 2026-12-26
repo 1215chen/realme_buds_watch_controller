@@ -12,8 +12,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
-import android.util.Log
 import com.cyhao.realmebuds.data.ScannedDevice
+import com.cyhao.realmebuds.util.DiagLog
 
 /**
  * BLE 扫描器：发现耳机/真我系设备、去重并实时刷新 RSSI，15 秒自动停止。
@@ -22,7 +22,7 @@ import com.cyhao.realmebuds.data.ScannedDevice
  */
 internal class BleScanner(
     private val appContext: Context,
-    private val adapter: BluetoothAdapter?,
+    private val adapterProvider: () -> BluetoothAdapter?,
     private val handler: Handler,
     private val onResults: (List<ScannedDevice>) -> Unit,
     private val onScanningChanged: (Boolean) -> Unit,
@@ -32,6 +32,7 @@ internal class BleScanner(
 
     private val results = LinkedHashMap<String, ScannedDevice>()
     private var callback: ScanCallback? = null
+    private var activeAdapter: BluetoothAdapter? = null
     private var scanning = false
     private var closed = false
 
@@ -49,19 +50,42 @@ internal class BleScanner(
 
     /** @return false 表示蓝牙未就绪/未授权/无法开始扫描。 */
     fun start(): Boolean {
-        if (closed) return false
-        val bluetoothAdapter = adapter ?: return false
-        if (!hasScanPermission()) return false
-        if (!isReady(bluetoothAdapter)) return false
+        if (closed) {
+            DiagLog.w(TAG, "start ignored: scanner closed")
+            return false
+        }
+        if (!hasScanPermission()) {
+            DiagLog.w(TAG, "start failed: scan permission denied")
+            return false
+        }
+        val bluetoothAdapter = adapterProvider()
+        if (bluetoothAdapter == null) {
+            DiagLog.w(TAG, "start failed: BluetoothAdapter is null")
+            return false
+        }
+        val enabled = try {
+            bluetoothAdapter.isEnabled
+        } catch (e: SecurityException) {
+            DiagLog.w(TAG, "start failed: isEnabled threw SecurityException", e)
+            return false
+        }
+        if (!enabled) {
+            DiagLog.w(TAG, "start failed: Bluetooth adapter disabled")
+            return false
+        }
 
         if (scanning) stopInternal(auto = false)
 
         val leScanner = try {
             bluetoothAdapter.bluetoothLeScanner
         } catch (e: SecurityException) {
-            Log.w(TAG, "bluetoothLeScanner denied", e)
+            DiagLog.w(TAG, "start failed: bluetoothLeScanner denied", e)
             null
-        } ?: return false
+        }
+        if (leScanner == null) {
+            DiagLog.w(TAG, "start failed: bluetoothLeScanner is null")
+            return false
+        }
 
         results.clear()
         onResults(emptyList())
@@ -80,7 +104,7 @@ internal class BleScanner(
             override fun onScanFailed(errorCode: Int) {
                 if (closed) return
                 handler.post {
-                    Log.w(TAG, "scan failed: $errorCode")
+                    DiagLog.w(TAG, "scan failed: $errorCode")
                     if (scanning) {
                         stopInternal(auto = false)
                         onFailed()
@@ -89,6 +113,7 @@ internal class BleScanner(
             }
         }
         callback = scanCallback
+        activeAdapter = bluetoothAdapter
         scanning = true
         onScanningChanged(true)
 
@@ -100,8 +125,9 @@ internal class BleScanner(
             handler.postDelayed(timeoutRunnable, BleConstants.SCAN_TIMEOUT_MS)
             true
         } catch (e: Exception) {
-            Log.w(TAG, "startScan failed", e)
+            DiagLog.w(TAG, "startScan failed", e)
             callback = null
+            activeAdapter = null
             scanning = false
             onScanningChanged(false)
             false
@@ -122,13 +148,15 @@ internal class BleScanner(
         handler.removeCallbacks(timeoutRunnable)
         val scanCallback = callback
         callback = null
+        val adapterForStop = activeAdapter ?: adapterProvider()
+        activeAdapter = null
         val wasScanning = scanning
         scanning = false
-        if (scanCallback != null) {
+        if (scanCallback != null && hasScanPermission()) {
             try {
-                adapter?.bluetoothLeScanner?.stopScan(scanCallback)
+                adapterForStop?.bluetoothLeScanner?.stopScan(scanCallback)
             } catch (e: Exception) {
-                Log.w(TAG, "stopScan failed", e)
+                DiagLog.w(TAG, "stopScan failed", e)
             }
         }
         if (wasScanning) {
@@ -146,10 +174,11 @@ internal class BleScanner(
         } catch (e: SecurityException) {
             return
         }
-        val name = record?.deviceName?.takeIf { it.isNotBlank() } ?: deviceName(device)
-        if (name.isNullOrBlank()) return
-
         val vendorHit = DeviceMatcher.hasVendorAdvertisement(record)
+        val advertisedName = record?.deviceName?.takeIf { it.isNotBlank() }
+        val fallbackName = if (vendorHit) address else null
+        val name = advertisedName ?: deviceName(device) ?: fallbackName
+        if (name.isNullOrBlank()) return
         if (!DeviceMatcher.isHeadphoneName(name) && !vendorHit) return
 
         val realme = DeviceMatcher.isRealme(name, record)
@@ -181,12 +210,6 @@ internal class BleScanner(
         device.name
     } catch (e: SecurityException) {
         null
-    }
-
-    private fun isReady(bluetoothAdapter: BluetoothAdapter): Boolean = try {
-        bluetoothAdapter.isEnabled && bluetoothAdapter.bluetoothLeScanner != null
-    } catch (e: SecurityException) {
-        false
     }
 
     private companion object {
@@ -226,4 +249,3 @@ internal object DeviceMatcher {
         return BleConstants.MANUFACTURER_ASCII_MARKERS.any { text.contains(it, ignoreCase = true) }
     }
 }
-
